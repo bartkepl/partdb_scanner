@@ -102,7 +102,7 @@ class _ConfigPageState extends State<ConfigPage> {
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.configTitle)),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(12.0),
         child: Column(
           children: [
@@ -233,8 +233,7 @@ class _ConfigPageState extends State<ConfigPage> {
               },
               contentPadding: EdgeInsets.zero,
             ),
-            const Spacer(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
             if (_appVersion.isNotEmpty)
               Text(
                 l10n.configAppVersion(_appVersion),
