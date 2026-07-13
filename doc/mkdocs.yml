@@ -65,6 +65,7 @@ plugins:
             Configuration: Konfiguracja
             REST API: API REST
             Data models: Modele danych
+            Privacy policy: Polityka prywatności
 
 markdown_extensions:
   - admonition
@@ -107,3 +108,4 @@ nav:
     - Configuration: pages/config.md
   - REST API: api.md
   - Data models: models.md
+  - Privacy policy: privacy-policy.md
