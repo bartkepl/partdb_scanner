@@ -48,6 +48,12 @@ class OAuthService {
         body: json.encode({
           'client_name': 'Part-DB Scanner',
           'redirect_uris': [redirectUri],
+          // Without an explicit scope Part-DB registers the client with
+          // 'read_only' only, and the token exchange for 'edit' then fails.
+          'scope': _scope,
+          'grant_types': ['authorization_code', 'refresh_token'],
+          'response_types': ['code'],
+          'token_endpoint_auth_method': 'none',
         }),
       ).timeout(_timeout);
 
@@ -129,7 +135,7 @@ class OAuthService {
     ).timeout(_timeout, onTimeout: () => throw TimeoutException('No server response (timeout 15s)'));
 
     if (r.statusCode != 200) {
-      throw ApiException(r.statusCode, 'OAuth token error (${r.statusCode})');
+      throw ApiException(r.statusCode, 'OAuth token error (${r.statusCode}): ${_describeError(r.body)}');
     }
 
     final decoded = json.decode(r.body) as Map<String, dynamic>;
@@ -147,6 +153,20 @@ class OAuthService {
       expiresAt: DateTime.now().add(Duration(seconds: expiresInSeconds)),
     );
   }
+}
+
+/// Formats an RFC 6749 error response (`error`, `error_description`, `hint`).
+String _describeError(String body) {
+  try {
+    final decoded = json.decode(body);
+    if (decoded is Map) {
+      return [decoded['error'], decoded['error_description'], decoded['hint']]
+          .whereType<String>()
+          .where((s) => s.isNotEmpty)
+          .join(' – ');
+    }
+  } catch (_) {}
+  return body.length > 200 ? '${body.substring(0, 200)}…' : body;
 }
 
 class OAuthTokenResult {
