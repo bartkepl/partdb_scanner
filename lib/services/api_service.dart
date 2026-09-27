@@ -316,6 +316,36 @@ class ApiService extends ChangeNotifier {
   /// subdirectory (e.g. https://host/partdb) which the path already includes.
   String _absolute(String pathOrUrl) => Uri.parse(baseUrl).resolve(pathOrUrl).toString();
 
+  /// Checks that the current credentials can read the API. Works for API
+  /// tokens and OAuth tokens alike — `/api/tokens/current` only knows API
+  /// tokens and answers 403 for OAuth-issued ones.
+  Future<void> verifyAccess() async {
+    final r = await _get(Uri.parse(_join('/api/parts?itemsPerPage=1')));
+    if (r.statusCode != 200) {
+      throw ApiException(r.statusCode, _extractError(r, 'Access check failed'));
+    }
+  }
+
+  /// Claims of the OAuth access token (a JWT, not verified — display only):
+  /// `sub` is the Part-DB username, `scopes` the granted scopes.
+  Map<String, dynamic> get oauthTokenClaims {
+    if (authMethod != 'oauth') return const {};
+    return decodeJwtClaims(token);
+  }
+
+  @visibleForTesting
+  static Map<String, dynamic> decodeJwtClaims(String jwt) {
+    final parts = jwt.split('.');
+    if (parts.length != 3) return const {};
+    try {
+      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final decoded = json.decode(payload);
+      return decoded is Map<String, dynamic> ? decoded : const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
   Future<Map<String, dynamic>> getCurrentTokenInfo() async {
     final r = await _get(Uri.parse(_join('/api/tokens/current')));
     if (r.statusCode == 200) {

@@ -56,7 +56,7 @@ Authorization: Bearer <token>
 }
 ```
 
-Used by the [Configuration](pages/config.md) screen to verify the token.
+Used by the [Configuration](pages/config.md) screen to verify an API token. It only knows API tokens and answers `403` for OAuth tokens, so after an OAuth login the app checks access with `GET /api/parts?itemsPerPage=1` and reads the username and granted scopes from the access token (a JWT: `sub`, `scopes`).
 
 ---
 

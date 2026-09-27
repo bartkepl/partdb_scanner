@@ -661,4 +661,8 @@ class AppLocalizationsPl extends AppLocalizations {
   String indexingParameters(int done, int total) {
     return 'Indeksowanie wartości parametrów $done/$total…';
   }
+
+  @override
+  String get configOAuthReadOnly =>
+      '⚠️ Przyznano dostęp tylko do odczytu — zmiana stanów, IPN czy parametrów się nie uda. Zaloguj się ponownie i wybierz poziom edycji.';
 }

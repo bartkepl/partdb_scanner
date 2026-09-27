@@ -198,5 +198,6 @@
 
   "invalidAmount": "Nieprawidłowa ilość",
   "paramRangeReadOnly": "Zakres wartości — edytuj w Part-DB",
-  "indexingParameters": "Indeksowanie wartości parametrów {done}/{total}…"
+  "indexingParameters": "Indeksowanie wartości parametrów {done}/{total}…",
+  "configOAuthReadOnly": "⚠️ Przyznano dostęp tylko do odczytu — zmiana stanów, IPN czy parametrów się nie uda. Zaloguj się ponownie i wybierz poziom edycji."
 }

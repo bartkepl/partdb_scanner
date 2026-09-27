@@ -43,8 +43,11 @@ class _ConfigPageState extends State<ConfigPage> {
     super.initState();
     _loadAppVersion();
     _urlController.text = widget.apiService.baseUrl;
-    _tokenController.text = widget.apiService.token;
-    _tokenHidden = widget.apiService.token.isNotEmpty;
+    // In OAuth mode `token` is a short-lived OAuth access token — never
+    // offer it as the API token (saving it would break after an hour).
+    final hasApiToken = widget.apiService.authMethod == 'token' && widget.apiService.token.isNotEmpty;
+    _tokenController.text = hasApiToken ? widget.apiService.token : '';
+    _tokenHidden = hasApiToken;
     _selectedZoom = widget.apiService.zoomLevel;
     _sunmiEnabled = widget.apiService.sunmiEnabled;
     _niimbotEnabled = widget.apiService.niimbotEnabled;
@@ -142,10 +145,20 @@ class _ConfigPageState extends State<ConfigPage> {
       );
 
       try {
-        final info = await widget.apiService.getCurrentTokenInfo();
+        await widget.apiService.verifyAccess();
         if (!mounted) return;
+        final claims = widget.apiService.oauthTokenClaims;
+        final user = claims['sub']?.toString() ?? '?';
+        final scopes = (claims['scopes'] is List)
+            ? (claims['scopes'] as List).map((s) => s.toString()).toList()
+            : <String>[];
         setState(() {
-          _oauthStatus = l10n.configOAuthLoggedInAs(info['user']?.toString() ?? 'unknown');
+          _oauthStatus = l10n.configOAuthLoggedInAs(
+              scopes.isEmpty ? user : '$user, ${scopes.join(' ')}');
+          // The consent screen lets the user pick a lower access level.
+          if (scopes.isNotEmpty && !scopes.contains('edit')) {
+            _oauthStatus += '\n${l10n.configOAuthReadOnly}';
+          }
         });
       } catch (e) {
         if (!mounted) return;

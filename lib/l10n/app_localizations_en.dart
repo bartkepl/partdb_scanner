@@ -658,4 +658,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String indexingParameters(int done, int total) {
     return 'Indexing parameter values $done/$total…';
   }
+
+  @override
+  String get configOAuthReadOnly =>
+      '⚠️ Read-only access was granted — changing stock, IPNs or parameters will fail. Log in again and choose the edit level.';
 }

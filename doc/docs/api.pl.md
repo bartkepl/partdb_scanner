@@ -56,7 +56,7 @@ Authorization: Bearer <token>
 }
 ```
 
-Używane przez ekran [Konfiguracja](pages/config.md) do sprawdzenia poprawności tokenu.
+Używane przez ekran [Konfiguracja](pages/config.md) do sprawdzenia tokenu API. Endpoint zna tylko tokeny API i dla tokenów OAuth zwraca `403`, dlatego po logowaniu OAuth aplikacja sprawdza dostęp przez `GET /api/parts?itemsPerPage=1`, a nazwę użytkownika i przyznane zakresy odczytuje z tokena dostępu (JWT: `sub`, `scopes`).
 
 ---
 

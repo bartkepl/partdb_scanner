@@ -158,4 +158,15 @@ void main() {
     expect(restarted.token, 'tcp_abc');
     expect(restarted.refreshToken, '');
   });
+
+  test('decodeJwtClaims reads the OAuth user and scopes', () {
+    String b64(Object o) => base64Url.encode(utf8.encode(json.encode(o))).replaceAll('=', '');
+    final jwt = '${b64({'alg': 'RS256'})}.${b64({'sub': 'bart', 'scopes': ['edit']})}.sig';
+
+    final claims = ApiService.decodeJwtClaims(jwt);
+
+    expect(claims['sub'], 'bart');
+    expect(claims['scopes'], ['edit']);
+    expect(ApiService.decodeJwtClaims('tcp_not_a_jwt'), isEmpty);
+  });
 }

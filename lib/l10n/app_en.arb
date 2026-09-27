@@ -440,5 +440,6 @@
       "done": { "type": "int" },
       "total": { "type": "int" }
     }
-  }
+  },
+  "configOAuthReadOnly": "⚠️ Read-only access was granted — changing stock, IPNs or parameters will fail. Log in again and choose the edit level."
 }

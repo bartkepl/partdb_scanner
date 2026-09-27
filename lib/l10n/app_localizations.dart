@@ -1207,6 +1207,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Indexing parameter values {done}/{total}…'**
   String indexingParameters(int done, int total);
+
+  /// No description provided for @configOAuthReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'⚠️ Read-only access was granted — changing stock, IPNs or parameters will fail. Log in again and choose the edit level.'**
+  String get configOAuthReadOnly;
 }
 
 class _AppLocalizationsDelegate
