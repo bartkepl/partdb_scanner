@@ -123,9 +123,11 @@ class _ConfigPageState extends State<ConfigPage> {
     try {
       await widget.apiService.saveServerUrl(url);
 
-      String? clientId = widget.apiService.oauthClientId.isNotEmpty
-          ? widget.apiService.oauthClientId
-          : await _oauthService.registerClient(url);
+      // Reuse the cached client only if it was registered for the scopes
+      // the app requests now - otherwise the server rejects the login.
+      final api = widget.apiService;
+      final cachedUsable = api.oauthClientId.isNotEmpty && api.oauthClientScope == OAuthService.scope;
+      String? clientId = cachedUsable ? api.oauthClientId : await _oauthService.registerClient(url);
 
       if (clientId == null || clientId.isEmpty) {
         if (!mounted) return;
@@ -142,6 +144,7 @@ class _ConfigPageState extends State<ConfigPage> {
         refreshToken: result.refreshToken,
         expiry: result.expiresAt,
         clientId: clientId,
+        clientScope: OAuthService.scope,
       );
 
       try {

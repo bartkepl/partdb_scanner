@@ -11,9 +11,12 @@ import '../models/api_exception.dart';
 class OAuthService {
   static const String redirectScheme = 'com.bartkepl.partdbscanner';
   static const String redirectUri = '$redirectScheme:/oauth2redirect';
-  // 'edit' is enough for everything the app does; 'full' would also allow
-  // changing the user's password and creating API tokens (ADR-002).
-  static const String _scope = 'edit';
+  // Part-DB maps each OAuth scope to exactly one role (ROLE_API_<SCOPE>),
+  // without the lower levels an API token of the same level gets. Reading
+  // via the API needs ROLE_API_READ_ONLY, so a token scoped only 'edit'
+  // is denied everything - both scopes must be requested. 'full' is not
+  // needed and not allowed for self-registered clients (ADR-002).
+  static const String scope = 'read_only edit';
   static const _timeout = Duration(seconds: 15);
 
   final http.Client _client;
@@ -50,7 +53,7 @@ class OAuthService {
           'redirect_uris': [redirectUri],
           // Without an explicit scope Part-DB registers the client with
           // 'read_only' only, and the token exchange for 'edit' then fails.
-          'scope': _scope,
+          'scope': scope,
           'grant_types': ['authorization_code', 'refresh_token'],
           'response_types': ['code'],
           'token_endpoint_auth_method': 'none',
@@ -79,7 +82,7 @@ class OAuthService {
       'response_type': 'code',
       'client_id': clientId,
       'redirect_uri': redirectUri,
-      'scope': _scope,
+      'scope': scope,
       'code_challenge': challenge,
       'code_challenge_method': 'S256',
       'state': state,

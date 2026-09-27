@@ -21,6 +21,10 @@ class ApiService extends ChangeNotifier {
   DateTime? tokenExpiry;
   String oauthClientId = '';
 
+  /// Scopes the cached [oauthClientId] was registered with; a client
+  /// registered for other scopes cannot be reused (see OAuthService.scope).
+  String oauthClientScope = '';
+
   final _secureStorage = const FlutterSecureStorage();
   final OAuthService _oauthService;
   final http.Client _client;
@@ -45,6 +49,7 @@ class ApiService extends ChangeNotifier {
     final rt = await _secureStorage.read(key: 'partdb_refresh_token');
     final expiry = await _secureStorage.read(key: 'partdb_token_expiry');
     final clientId = await _secureStorage.read(key: 'partdb_oauth_client_id');
+    final clientScope = await _secureStorage.read(key: 'partdb_oauth_client_scope');
 
     baseUrl = url ?? '';
     token = t ?? '';
@@ -56,6 +61,7 @@ class ApiService extends ChangeNotifier {
     refreshToken = rt ?? '';
     tokenExpiry = expiry != null ? DateTime.tryParse(expiry) : null;
     oauthClientId = clientId ?? '';
+    oauthClientScope = clientScope ?? '';
   }
 
   /// Saves the server URL and a manually entered API token, switching the
@@ -89,12 +95,17 @@ class ApiService extends ChangeNotifier {
     required String refreshToken,
     required DateTime expiry,
     required String clientId,
+    String? clientScope,
   }) async {
     await _secureStorage.write(key: 'partdb_token', value: accessToken);
     await _secureStorage.write(key: 'partdb_refresh_token', value: refreshToken);
     await _secureStorage.write(key: 'partdb_token_expiry', value: expiry.toIso8601String());
     await _secureStorage.write(key: 'partdb_oauth_client_id', value: clientId);
     await _secureStorage.write(key: 'partdb_auth_method', value: 'oauth');
+    if (clientScope != null) {
+      await _secureStorage.write(key: 'partdb_oauth_client_scope', value: clientScope);
+      oauthClientScope = clientScope;
+    }
 
     token = accessToken;
     this.refreshToken = refreshToken;
@@ -122,7 +133,9 @@ class ApiService extends ChangeNotifier {
     tokenExpiry = null;
     if (clearClientId) {
       await _secureStorage.delete(key: 'partdb_oauth_client_id');
+      await _secureStorage.delete(key: 'partdb_oauth_client_scope');
       oauthClientId = '';
+      oauthClientScope = '';
     }
   }
 

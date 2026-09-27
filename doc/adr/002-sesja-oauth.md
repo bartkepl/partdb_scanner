@@ -32,13 +32,29 @@ użytkownika i tworzyć tokeny API.
 4. `saveConfig()` zapisuje `partdb_auth_method = token` i czyści dane sesji
    OAuth (poza `client_id`). Logowanie OAuth używa nowej metody
    `saveServerUrl()`, która nie rusza trybu logowania.
-5. Zakres OAuth: **`edit`** (odczyt i zapis danych niewrażliwych), wystarcza
-   do wszystkich funkcji aplikacji.
+5. Zakresy OAuth: **`read_only edit`** (oba naraz). Part-DB 2.17 zamienia
+   każdy zakres OAuth na dokładnie jedną rolę `ROLE_API_<ZAKRES>`, bez niższych
+   poziomów, które token API tego samego poziomu dostaje automatycznie
+   (`ApiTokenLevel::getAdditionalRoles()`). Odczyt przez API
+   (`api.access_api`, `parts.read`) wymaga `ROLE_API_READ_ONLY`, a zmiany
+   `ROLE_API_EDIT`, więc token z samym `edit` nie mógł niczego odczytać (403).
+   Samodzielnie zarejestrowany klient może dostać najwyżej `edit`; `full`
+   nie jest potrzebny.
+6. Rejestracja klienta (DCR) wysyła `scope`; bez niego Part-DB nadaje
+   klientowi tylko `read_only`. Aplikacja zapamiętuje zakresy, z jakimi
+   zarejestrowała klienta (`partdb_oauth_client_scope`), i przy zmianie
+   rejestruje nowego klienta.
+7. Po logowaniu OAuth dostęp sprawdzany jest przez `GET /api/parts?itemsPerPage=1`
+   (`/api/tokens/current` zna tylko tokeny API i zwraca 403), a użytkownik
+   i przyznane zakresy odczytywane są z tokena (JWT). Na ekranie zgody można
+   wybrać niższy poziom — wtedy aplikacja ostrzega o dostępie tylko do odczytu.
 
 ## Konsekwencje
 
-- Użytkownicy zalogowani wcześniej przez OAuth z zakresem `full` zachowują
-  działającą sesję; nowy zakres obowiązuje od następnego logowania.
+- Starzy klienci zarejestrowani z innym zestawem zakresów zostają na serwerze
+  (Narzędzia → OAuth Clients) — można ich usunąć ręcznie.
+- Gdy Part-DB zacznie dołączać niższe role do zakresów OAuth, `read_only`
+  stanie się zbędny, ale nieszkodliwy.
 - Jeśli kiedyś aplikacja będzie potrzebować danych wrażliwych (np. użytkownicy),
   trzeba będzie podnieść zakres do `admin` — to świadoma decyzja, nie domyślna.
 - Testy w `test/api_service_test.dart` sprawdzają: jedno odświeżenie przy

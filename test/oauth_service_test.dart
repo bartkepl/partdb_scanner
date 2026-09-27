@@ -17,8 +17,9 @@ void main() {
     final id = await OAuthService(client: client).registerClient('https://example.com/');
 
     expect(id, 'abc');
-    // Part-DB defaults self-registered clients to 'read_only' when no scope is sent
-    expect(body['scope'], 'edit');
+    // Part-DB defaults self-registered clients to 'read_only' when no scope is
+    // sent, and 'edit' alone grants no read access - both are needed.
+    expect(body['scope'], 'read_only edit');
     expect(body['redirect_uris'], [OAuthService.redirectUri]);
     expect(body['token_endpoint_auth_method'], 'none');
   });
