@@ -29,7 +29,7 @@
       
       
       <link rel="icon" href="../../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
     
     
       
@@ -37,7 +37,7 @@
       
     
     
-      <link rel="stylesheet" href="../../../assets/stylesheets/main.484c7ddc.min.css">
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
       
         
         <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
@@ -1229,7 +1229,8 @@
 </span></code></pre></div>
 <ul>
 <li>Przycisk <code>✓</code> wysyła żądanie <code>PATCH /api/part_lots/{id}</code> z nową ilością i opcjonalnym komentarzem.</li>
-<li>Komentarz zapisywany jest w polu <code>description</code> partii magazynowej.</li>
+<li>Komentarz dopisywany jest jako datowana linia na początku pola <code>comment</code> partii; pole <code>description</code> partii pozostaje nietknięte.</li>
+<li>Obsługiwane są ilości ułamkowe (np. <code>2.5</code> m); separatorem dziesiętnym może być <code>.</code> lub <code>,</code>.</li>
 <li>Całkowity stan wyświetlany jest w nagłówku: <code>Stan: 17 szt</code>.</li>
 </ul>
 <div class="admonition info">
@@ -1248,7 +1249,7 @@
 <li>Producent</li>
 <li>Pozostałe – alfabetycznie</li>
 </ol>
-<p>Kliknięcie wartości parametru otwiera inline pole edycji. Po zatwierdzeniu wysyłane jest <code>PATCH /api/part_parameters/{id}</code>.</p>
+<p>Kliknięcie wartości parametru otwiera inline pole edycji. Po zatwierdzeniu wysyłane jest <code>PATCH /api/parameters/{id}</code> z polem <code>value_text</code> (parametry tekstowe) lub <code>value_typical</code> (pojedyncze wartości liczbowe). Parametry-zakresy (min/max) są tylko do odczytu i edytuje się je w Part-DB.</p>
 <hr />
 <h2 id="pasek-narzedzi">Pasek narzędzi<a class="headerlink" href="#pasek-narzedzi" title="Permanent link">&para;</a></h2>
 <table>
@@ -1346,7 +1347,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.indexes", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Skopiowano do schowka", "clipboard.copy": "Kopiuj do schowka", "search.result.more.one": "1 wi\u0119cej na tej stronie", "search.result.more.other": "# wi\u0119cej na tej stronie", "search.result.none": "Brak wynik\u00f3w wyszukiwania", "search.result.one": "Wyniki wyszukiwania: 1", "search.result.other": "Wyniki wyszukiwania: #", "search.result.placeholder": "Zacznij pisa\u0107, aby szuka\u0107", "search.result.term.missing": "Brak", "select.version": "Wybierz wersj\u0119"}, "version": null}</script>
     
     
-      <script src="../../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
       
     
   </body>

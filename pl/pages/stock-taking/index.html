@@ -29,7 +29,7 @@
       
       
       <link rel="icon" href="../../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
     
     
       
@@ -37,7 +37,7 @@
       
     
     
-      <link rel="stylesheet" href="../../../assets/stylesheets/main.484c7ddc.min.css">
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
       
         
         <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
@@ -1221,7 +1221,7 @@
 <h3 id="3-rozbieznosci">3. Rozbieżności<a class="headerlink" href="#3-rozbieznosci" title="Permanent link">&para;</a></h3>
 <p>Pozycje, gdzie <code>zliczone ≠ baza</code>, oznaczone są ikoną ⚠ i wyróżnieniem kolorystycznym.</p>
 <h3 id="4-zapis">4. Zapis<a class="headerlink" href="#4-zapis" title="Permanent link">&para;</a></h3>
-<p>Przycisk <strong>Zapisz wszystkie korekty</strong> wysyła <code>PATCH /api/part_lots/{id}</code> dla każdej zmodyfikowanej pozycji.</p>
+<p>Przycisk <strong>Zapisz wszystkie korekty</strong> wysyła <code>PATCH /api/part_lots/{id}</code> dla <strong>każdej policzonej pozycji</strong>: policzoną ilość <code>amount</code> oraz <code>last_stocktake_at</code>, więc partie ze zgodnym stanem też są oznaczane w Part-DB jako sprawdzone. Komentarz nie jest zapisywany. Po zapisie bez błędów lista jest czyszczona.</p>
 <hr />
 <h2 id="stan-sesji">Stan sesji<a class="headerlink" href="#stan-sesji" title="Permanent link">&para;</a></h2>
 <p>Sesja inwentaryzacyjna jest przechowywana tylko w pamięci (nie jest persystowana). Zamknięcie ekranu powoduje utratę niezapisanych zmian.</p>
@@ -1287,7 +1287,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.indexes", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Skopiowano do schowka", "clipboard.copy": "Kopiuj do schowka", "search.result.more.one": "1 wi\u0119cej na tej stronie", "search.result.more.other": "# wi\u0119cej na tej stronie", "search.result.none": "Brak wynik\u00f3w wyszukiwania", "search.result.one": "Wyniki wyszukiwania: 1", "search.result.other": "Wyniki wyszukiwania: #", "search.result.placeholder": "Zacznij pisa\u0107, aby szuka\u0107", "search.result.term.missing": "Brak", "select.version": "Wybierz wersj\u0119"}, "version": null}</script>
     
     
-      <script src="../../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
       
     
   </body>
