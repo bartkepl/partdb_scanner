@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import '../models/amount.dart';
 import '../models/part.dart';
 import '../services/api_service.dart';
 import '../services/history_service.dart';
 import '../services/export_service.dart';
+import '../services/parameter_index.dart';
 import 'part_detail_page.dart';
 import 'barcode_scan_page.dart';
 import 'stock_taking_page.dart';
@@ -36,7 +38,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _loadHistory() async {
     final h = await HistoryService.load();
-    setState(() => _history = h);
+    if (mounted) setState(() => _history = h);
   }
 
   Future<void> _search() async {
@@ -56,33 +58,25 @@ class _SearchPageState extends State<SearchPage> {
       if (_searchType == 'ipn') {
         found.add(await widget.apiService.findPartByIPN(query));
       } else if (_searchType == 'name') {
-        found = await widget.apiService.searchByName(query);
-        if (found.isEmpty && query.length >= 2) {
-          found = await widget.apiService.searchPartsAdvanced(
-            query,
-            searchInParams: false,
-            searchInValues: false,
-          );
-        }
+        found = await widget.apiService.searchParts(query);
       } else if (_searchType == 'param') {
-        found = await widget.apiService.searchPartsAdvanced(
-          query,
-          searchInParams: true,
-          searchInValues: false,
-        );
+        found = await widget.apiService.searchByParameterName(query);
       } else if (_searchType == 'value') {
-        found = await widget.apiService.searchPartsAdvanced(
+        found = await ParameterIndex.instance.search(
+          widget.apiService,
           query,
-          searchInParams: false,
-          searchInValues: true,
+          onProgress: (done, total) {
+            if (mounted) setState(() => _message = l10n.indexingParameters(done, total));
+          },
         );
       } else {
-        found = await widget.apiService.searchByName(query);
+        found = await widget.apiService.searchParts(query);
         if (found.isEmpty) {
-          found = await widget.apiService.searchPartsAdvanced(query);
+          found = await widget.apiService.searchByParameterName(query);
         }
       }
 
+      if (!mounted) return;
       setState(() {
         _results = found;
         _message = found.isEmpty
@@ -90,9 +84,9 @@ class _SearchPageState extends State<SearchPage> {
             : l10n.searchFound(found.length);
       });
     } catch (e) {
-      setState(() => _message = l10n.errorGeneric(e.toString()));
+      if (mounted) setState(() => _message = l10n.errorGeneric(e.toString()));
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -138,7 +132,7 @@ class _SearchPageState extends State<SearchPage> {
 
     final l10n = AppLocalizations.of(context)!;
     final lot = part.partLots.first;
-    int current = lot.amount.toInt();
+    double current = lot.amount;
     final commentController = TextEditingController();
 
     await showModalBottomSheet(
@@ -167,17 +161,17 @@ class _SearchPageState extends State<SearchPage> {
                         iconSize: 40,
                         icon: const Icon(Icons.remove_circle, color: Colors.red),
                         onPressed: () {
-                          if (current > 0) setSheetState(() => current--);
+                          setSheetState(() => current = current >= 1 ? current - 1 : 0);
                         },
                       ),
                       const SizedBox(width: 16),
-                      Text('$current',
+                      Text(formatAmount(current),
                           style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
                       const SizedBox(width: 16),
                       IconButton(
                         iconSize: 40,
                         icon: const Icon(Icons.add_circle, color: Colors.green),
-                        onPressed: () => setSheetState(() => current++),
+                        onPressed: () => setSheetState(() => current += 1),
                       ),
                     ],
                   ),
@@ -208,13 +202,14 @@ class _SearchPageState extends State<SearchPage> {
                             try {
                               await widget.apiService.patchPartLot(
                                 lot.id,
-                                current.toDouble(),
-                                comment: comment.isEmpty ? null : comment,
+                                current,
+                                note: comment.isEmpty ? null : comment,
+                                existingComment: lot.comment,
                               );
                               if (!mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text(l10n.savedQty(part.name, current)),
+                                  content: Text(l10n.savedQty(part.name, formatAmount(current))),
                                   backgroundColor: Colors.green,
                                   duration: const Duration(seconds: 2),
                                 ),
@@ -268,13 +263,13 @@ class _SearchPageState extends State<SearchPage> {
       _message = '';
     });
     try {
-      final part = await widget.apiService.findPartByIPN(entry.ipn);
+      final part = await widget.apiService.fetchPartById(entry.id);
       if (!mounted) return;
       _openPart(part);
     } catch (e) {
-      setState(() => _message = l10n.errorGeneric(e.toString()));
+      if (mounted) setState(() => _message = l10n.errorGeneric(e.toString()));
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -517,7 +512,7 @@ class _SearchPageState extends State<SearchPage> {
         final p = displayed[i];
         final sub = [
           if (p.partNumber.isNotEmpty) 'IPN: ${p.partNumber}',
-          'Stock: ${p.totalStock}',
+          l10n.stockAmount(p.hasUnknownStock ? '${formatAmount(p.totalStock)}+?' : formatAmount(p.totalStock)),
           if (p.category.isNotEmpty) p.category,
           if (p.manufacturer.isNotEmpty) p.manufacturer,
         ].join(' • ');

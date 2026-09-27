@@ -1,5 +1,6 @@
 import 'package:sunmi_printer_plus/sunmi_printer_plus.dart';
 import './printer_controller.dart';
+import '../models/amount.dart';
 import '../models/part.dart';
 
 class PrinterService {
@@ -68,7 +69,7 @@ class PrinterService {
         await _controller.printRow(
           cols: [
             SunmiColumn(text: lot.locationName, width: 24),
-            SunmiColumn(text: lot.amount.toInt().toString(), width: 6),
+            SunmiColumn(text: formatAmount(lot.amount), width: 6),
           ],
         );
       }

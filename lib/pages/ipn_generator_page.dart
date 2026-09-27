@@ -1,8 +1,8 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../models/part.dart';
 import '../services/api_service.dart';
+import '../services/ipn_generator.dart';
 
 class IpnGeneratorPage extends StatefulWidget {
   final ApiService apiService;
@@ -52,24 +52,6 @@ class _IpnGeneratorPageState extends State<IpnGeneratorPage> {
     }
   }
 
-  Map<int, String> _generateIPNs(List<Part> targets, Set<String> existing) {
-    final rng = Random();
-    final usedNow = <String>{};
-    final result = <int, String>{};
-
-    for (final part in targets) {
-      String ipn;
-      int attempts = 0;
-      do {
-        ipn = (rng.nextInt(9000000) + 1000000).toString();
-        attempts++;
-      } while ((existing.contains(ipn) || usedNow.contains(ipn)) && attempts < 100);
-      usedNow.add(ipn);
-      result[part.id] = ipn;
-    }
-    return result;
-  }
-
   Future<void> _onGeneratePressed() async {
     if (_selected.isEmpty) return;
 
@@ -83,7 +65,7 @@ class _IpnGeneratorPageState extends State<IpnGeneratorPage> {
       final all = await widget.apiService.fetchAllParts();
       final existingIPNs = all.map((p) => p.partNumber.trim()).toSet();
       final targets = _partsWithoutIpn.where((p) => _selected.contains(p.id)).toList();
-      final generated = _generateIPNs(targets, existingIPNs);
+      final generated = IpnGenerator.generate(targets.map((p) => p.id), existingIPNs);
 
       if (!mounted) return;
       final confirmed = await _showConfirmDialog(targets, generated, l10n);

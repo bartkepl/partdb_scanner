@@ -12,7 +12,9 @@ Każde żądanie zawiera nagłówek:
 Authorization: Bearer <token>
 ```
 
-Token pobierany jest z Flutter Secure Storage przy każdym uruchomieniu aplikacji.
+Token pobierany jest z Flutter Secure Storage przy każdym uruchomieniu aplikacji. Przy logowaniu OAuth (Part-DB 2.15+) token dostępu jest odświeżany automatycznie przed wygaśnięciem; równoległe żądania czekają na jedno wspólne odświeżenie, a odpowiedź `401` powoduje jedno odświeżenie i ponowienie żądania.
+
+Każde żądanie wysyła `Accept: application/ld+json`. Kolekcje w czystym `application/json` nie zawierają linków paginacji, więc aplikacja widziałaby tylko pierwszą stronę.
 
 ---
 
@@ -21,8 +23,8 @@ Token pobierany jest z Flutter Secure Storage przy każdym uruchomieniu aplikacj
 | Parametr | Opis |
 |----------|------|
 | `itemsPerPage` | Maksymalna liczba wyników na stronę (domyślnie 30 w Part-DB) |
-| `hydra:view` | Paginacja – zawiera `hydra:next` z URL do następnej strony |
-| `hydra:member` | Tablica wyników w odpowiedzi kolekcji |
+| `hydra:view` / `view` | Paginacja – zawiera `hydra:next` (`next`) ze ścieżką następnej strony |
+| `hydra:member` / `member` | Tablica wyników w odpowiedzi kolekcji (obsługiwany JSON-LD z prefiksem i bez) |
 
 ---
 
@@ -77,13 +79,20 @@ Używane gdy scanned/wpisany kod to dokładnie 7 cyfr.
 
 ---
 
-### Wyszukiwanie po nazwie
+### Wyszukiwanie tekstowe
 
 ```http
-GET /api/parts?name={query}&itemsPerPage=100
+GET /api/parts?name=%25{query}%25&itemsPerPage=100
+GET /api/parts?ipn=%25{query}%25&itemsPerPage=100
+GET /api/parts?manufacturer_product_number=%25{query}%25&itemsPerPage=100
+GET /api/parts?description=%25{query}%25&itemsPerPage=100
 ```
 
-Zwraca max 100 wyników. Wyszukiwanie jest realizowane po stronie serwera (LIKE).
+`LikeFilter` w Part-DB porównuje dokładnie, jeśli nie użyje się symboli `%`, dlatego zapytanie jest opakowane w `%…%`. Cztery żądania idą równolegle, a wyniki są łączone bez duplikatów (max 300 na pole).
+
+### Wyszukiwanie po wartości parametru
+
+Odpowiedzi kolekcji zawierają tylko **nazwy** parametrów, a parametry nie mają endpointu kolekcji. Tryb „Value” pobiera więc `GET /api/parts/{id}` dla części z parametrami i zapisuje wartości w pamięci podręcznej na urządzeniu, kluczowanej polem `lastModified`. Dodatkowe żądania kosztuje tylko pierwsze wyszukiwanie (lub części zmienione od tego czasu).
 
 ---
 
@@ -93,7 +102,9 @@ Zwraca max 100 wyników. Wyszukiwanie jest realizowane po stronie serwera (LIKE)
 GET /api/parts?itemsPerPage=100
 ```
 
-Aplikacja podąża za `hydra:view.hydra:next` aż do zebrania wszystkich rekordów (max **2000**). Używane przez Generator IPN i Inwentaryzację.
+Aplikacja podąża za `hydra:view.hydra:next` aż do zebrania wszystkich rekordów. Używane przez Generator IPN, wyszukiwanie po parametrach i ekran przeglądu.
+
+Baner niskiego stanu pobiera tylko części z ustawionym stanem minimalnym: `GET /api/parts?minamount[gt]=0`.
 
 ---
 
@@ -125,7 +136,7 @@ GET /api/parts/{id}
 ```
 
 !!! note
-    Pola `category`, `manufacturer`, `storageLocation` są IRI-ami (referencjami). Aplikacja pobiera nazwy przez osobne żądania lub parsuje z osadzonych obiektów.
+    Ilości są liczbami zmiennoprzecinkowymi (metry, gramy…) i aplikacja nigdy ich nie zaokrągla. Partie z `instock_unknown` nie wliczają się do sumy i wyłączają ostrzeżenie o niskim stanie.
 
 ---
 
@@ -137,24 +148,31 @@ Content-Type: application/merge-patch+json
 
 {
   "amount": 15,
-  "description": "Opcjonalny komentarz"
+  "comment": "[2026-09-27] Dostawa TME\npoprzedni komentarz…",
+  "last_stocktake_at": "2026-09-27T10:00:00Z"
 }
 ```
 
 **Odpowiedź 200:** zaktualizowany obiekt `PartLot`.
+
+- `comment` jest wysyłany tylko, gdy użytkownik wpisał notatkę: datowana linia jest **dopisywana na początku** istniejącego komentarza partii (API Part-DB nie pozwala dołączyć komentarza do wpisu w dzienniku zdarzeń).
+- `last_stocktake_at` wysyła Inwentaryzacja dla każdej policzonej partii, także bez rozbieżności.
+- Pole `description` partii nigdy nie jest modyfikowane.
 
 ---
 
 ### Aktualizacja parametru
 
 ```http
-PATCH /api/part_parameters/{id}
+PATCH /api/parameters/{id}
 Content-Type: application/merge-patch+json
 
 {
-  "value": "22k"
+  "value_text": "SOT-223"
 }
 ```
+
+Wartość zapisywana jest do pola, z którego pochodzi: `value_text` dla parametrów tekstowych, `value_typical` (liczba) dla pojedynczych wartości liczbowych. Parametry-zakresy (`value_min`/`value_max`) są w aplikacji tylko do odczytu.
 
 ---
 
@@ -211,10 +229,17 @@ Authorization: Bearer <token>
 {
   "name": "Zdjęcie - Rezystor 10k",
   "element": "/api/parts/42",
-  "uploadFile": "data:image/jpeg;base64,/9j/4AAQSkZJRgAB...",
-  "attachment_type": "/api/attachment_types/1"
+  "attachment_type": "/api/attachment_types/1",
+  "upload": {
+    "data": "data:image/jpeg;base64,/9j/4AAQSkZJRgAB...",
+    "filename": "Rezystor_10k_1727430000000.jpg",
+    "private": false,
+    "becomePreviewIfEmpty": true
+  }
 }
 ```
+
+Part-DB wymaga pola `attachment_type`; jeśli na serwerze nie ma żadnego typu załącznika, upload jest odrzucany z czytelnym komunikatem.
 
 **Odpowiedź 201:** obiekt załącznika.
 

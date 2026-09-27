@@ -24,7 +24,7 @@ class MyApp extends StatelessWidget {
     return ChangeNotifierProvider<ApiService>.value(
       value: apiService,
       child: Consumer<ApiService>(
-        builder: (_, api, __) => MaterialApp(
+        builder: (_, api, _) => MaterialApp(
           title: 'Part-DB Scanner',
           debugShowCheckedModeBanner: false,
           themeMode: ThemeMode.dark,
@@ -82,7 +82,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _checkLowStock() async {
     if (widget.apiService.baseUrl.isEmpty || widget.apiService.token.isEmpty) return;
     try {
-      final parts = await widget.apiService.fetchAllParts();
+      final parts = await widget.apiService.fetchPartsWithMinAmount();
       final count = parts.where((p) => p.isLowStock).length;
       if (count > 0 && mounted) {
         final l10n = AppLocalizations.of(context)!;

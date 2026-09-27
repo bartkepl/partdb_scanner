@@ -68,6 +68,40 @@
   },
   "configLanguage": "Language",
 
+  "configAuthMethod": "Login method",
+  "configAuthMethodToken": "API Token",
+  "configAuthMethodOAuth": "OAuth",
+  "configOAuthLogin": "Log in via OAuth",
+  "configOAuthLoggingIn": "Logging in...",
+  "configOAuthLoggedInAs": "✅ Logged in via OAuth (user: {user})",
+  "@configOAuthLoggedInAs": {
+    "placeholders": {
+      "user": { "type": "String" }
+    }
+  },
+  "configOAuthLoggedInButFailed": "⚠️ Logged in via OAuth, but verification failed: {error}",
+  "@configOAuthLoggedInButFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "configOAuthLogout": "Log out",
+  "configOAuthCancelled": "OAuth login cancelled",
+  "configOAuthFailed": "OAuth login error: {error}",
+  "@configOAuthFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "configOAuthNeedsUrl": "Enter the Base URL first",
+  "configOAuthExplanation": "Log in with your Part-DB account instead of pasting an API token. Requires Part-DB 2.15 or newer with the OAuth server enabled.",
+  "configOAuthClientIdTitle": "OAuth Client ID needed",
+  "configOAuthClientIdExplanation": "Automatic registration is disabled on this server. Ask your Part-DB admin to create an OAuth client under Tools → OAuth Clients using the redirect URI below, then paste the Client ID they give you.",
+  "configOAuthRedirectUriLabel": "Redirect URI",
+  "configOAuthRedirectUriCopied": "Redirect URI copied",
+  "configOAuthClientIdLabel": "Client ID",
+  "configOAuthClientIdContinue": "Continue",
+
   "searchTitle": "Search part",
   "searchHint": "Enter IPN, name, parameter...",
   "searching": "🔎 Searching...",
@@ -108,7 +142,7 @@
   "@savedQty": {
     "placeholders": {
       "name": { "type": "String" },
-      "qty": { "type": "int" }
+      "qty": { "type": "String" }
     }
   },
   "errorGeneric": "❌ Error: {error}",
@@ -140,7 +174,7 @@
   "@savedLot": {
     "placeholders": {
       "location": { "type": "String" },
-      "qty": { "type": "int" }
+      "qty": { "type": "String" }
     }
   },
   "printSunmi": "Print (Sunmi)",
@@ -272,7 +306,7 @@
   "stockAmount": "Stock: {amount}",
   "@stockAmount": {
     "placeholders": {
-      "amount": { "type": "int" }
+      "amount": { "type": "String" }
     }
   },
 
@@ -395,6 +429,16 @@
   "@scanMode": {
     "placeholders": {
       "mode": { "type": "String" }
+    }
+  },
+
+  "invalidAmount": "Invalid amount",
+  "paramRangeReadOnly": "Range value — edit in Part-DB",
+  "indexingParameters": "Indexing parameter values {done}/{total}…",
+  "@indexingParameters": {
+    "placeholders": {
+      "done": { "type": "int" },
+      "total": { "type": "int" }
     }
   }
 }

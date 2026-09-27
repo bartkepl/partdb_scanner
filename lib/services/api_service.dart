@@ -5,9 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../models/part.dart';
 import '../models/api_exception.dart';
-
-bool kDebugMode = false;
-
+import 'oauth_service.dart';
 
 class ApiService extends ChangeNotifier {
   String baseUrl = '';
@@ -16,9 +14,25 @@ class ApiService extends ChangeNotifier {
   bool sunmiEnabled = true;
   bool niimbotEnabled = true;
   String locale = 'en';
-  final _secureStorage = const FlutterSecureStorage();
 
-  ApiService();
+  /// 'token' (manually entered API token) or 'oauth' (Part-DB 2.15+ OAuth2 login).
+  String authMethod = 'token';
+  String refreshToken = '';
+  DateTime? tokenExpiry;
+  String oauthClientId = '';
+
+  final _secureStorage = const FlutterSecureStorage();
+  final OAuthService _oauthService;
+  final http.Client _client;
+
+  /// In-flight OAuth refresh, shared by concurrent requests (see ADR-002).
+  Future<void>? _refreshInFlight;
+
+  ApiService({http.Client? client}) : this._(client ?? http.Client());
+
+  ApiService._(http.Client client)
+      : _client = client,
+        _oauthService = OAuthService(client: client);
 
   Future<void> loadConfig() async {
     final url = await _secureStorage.read(key: 'partdb_base_url');
@@ -27,6 +41,10 @@ class ApiService extends ChangeNotifier {
     final sunmi = await _secureStorage.read(key: 'printer_sunmi_enabled');
     final niimbot = await _secureStorage.read(key: 'printer_niimbot_enabled');
     final loc = await _secureStorage.read(key: 'app_locale');
+    final method = await _secureStorage.read(key: 'partdb_auth_method');
+    final rt = await _secureStorage.read(key: 'partdb_refresh_token');
+    final expiry = await _secureStorage.read(key: 'partdb_token_expiry');
+    final clientId = await _secureStorage.read(key: 'partdb_oauth_client_id');
 
     baseUrl = url ?? '';
     token = t ?? '';
@@ -34,14 +52,118 @@ class ApiService extends ChangeNotifier {
     sunmiEnabled = sunmi != 'false';
     niimbotEnabled = niimbot != 'false';
     locale = loc ?? 'en';
+    authMethod = method ?? 'token';
+    refreshToken = rt ?? '';
+    tokenExpiry = expiry != null ? DateTime.tryParse(expiry) : null;
+    oauthClientId = clientId ?? '';
   }
 
+  /// Saves the server URL and a manually entered API token, switching the
+  /// app to token authentication (persisted, so it survives a restart).
   Future<void> saveConfig(String url, String t) async {
-    await _secureStorage.write(key: 'partdb_base_url', value: url);
+    await saveServerUrl(url);
+    await _clearOAuthSession(clearClientId: false);
     await _secureStorage.write(key: 'partdb_token', value: t);
-    baseUrl = url;
+    await _secureStorage.write(key: 'partdb_auth_method', value: 'token');
     token = t;
+    authMethod = 'token';
     notifyListeners();
+  }
+
+  /// Saves only the server URL. Switching to a different server drops the
+  /// OAuth session and the cached client_id, which belong to the old server.
+  Future<void> saveServerUrl(String url) async {
+    final serverChanged = baseUrl.isNotEmpty && url != baseUrl;
+    await _secureStorage.write(key: 'partdb_base_url', value: url);
+    baseUrl = url;
+    if (serverChanged) {
+      await _clearOAuthSession(clearClientId: true);
+      _defaultAttachmentTypeIri = null;
+    }
+    notifyListeners();
+  }
+
+  /// Persists a new OAuth2 session obtained via [OAuthService].
+  Future<void> saveOAuthSession({
+    required String accessToken,
+    required String refreshToken,
+    required DateTime expiry,
+    required String clientId,
+  }) async {
+    await _secureStorage.write(key: 'partdb_token', value: accessToken);
+    await _secureStorage.write(key: 'partdb_refresh_token', value: refreshToken);
+    await _secureStorage.write(key: 'partdb_token_expiry', value: expiry.toIso8601String());
+    await _secureStorage.write(key: 'partdb_oauth_client_id', value: clientId);
+    await _secureStorage.write(key: 'partdb_auth_method', value: 'oauth');
+
+    token = accessToken;
+    this.refreshToken = refreshToken;
+    tokenExpiry = expiry;
+    oauthClientId = clientId;
+    authMethod = 'oauth';
+    notifyListeners();
+  }
+
+  /// Logs out of the current session (OAuth or token) but keeps the cached
+  /// OAuth client_id so re-login doesn't need re-registration.
+  Future<void> clearAuth() async {
+    await _clearOAuthSession(clearClientId: false);
+    await _secureStorage.write(key: 'partdb_auth_method', value: 'token');
+    authMethod = 'token';
+    notifyListeners();
+  }
+
+  Future<void> _clearOAuthSession({required bool clearClientId}) async {
+    await _secureStorage.delete(key: 'partdb_token');
+    await _secureStorage.delete(key: 'partdb_refresh_token');
+    await _secureStorage.delete(key: 'partdb_token_expiry');
+    token = '';
+    refreshToken = '';
+    tokenExpiry = null;
+    if (clearClientId) {
+      await _secureStorage.delete(key: 'partdb_oauth_client_id');
+      oauthClientId = '';
+    }
+  }
+
+  /// Refreshes the OAuth access token if it's missing or about to expire.
+  Future<void> _ensureFreshToken({bool force = false}) async {
+    if (authMethod != 'oauth') return;
+    final expiry = tokenExpiry;
+    final needsRefresh = force ||
+        token.isEmpty ||
+        expiry == null ||
+        DateTime.now().isAfter(expiry.subtract(const Duration(seconds: 60)));
+    if (!needsRefresh) return;
+
+    // Refresh tokens rotate: a second parallel refresh would use an already
+    // consumed token and fail, so all callers wait for the same refresh.
+    final inFlight = _refreshInFlight ??= _doRefresh();
+    try {
+      await inFlight;
+    } finally {
+      if (identical(_refreshInFlight, inFlight)) _refreshInFlight = null;
+    }
+  }
+
+  Future<void> _doRefresh() async {
+    try {
+      final result = await _oauthService.refresh(baseUrl, oauthClientId, refreshToken);
+      await saveOAuthSession(
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        expiry: result.expiresAt,
+        clientId: oauthClientId,
+      );
+    } on ApiException catch (e) {
+      // Only a rejected refresh token ends the session. Network problems
+      // (timeouts, no Wi-Fi) are rethrown and the session is kept.
+      if (e.statusCode == 400 || e.statusCode == 401) {
+        await clearAuth();
+        throw const ApiException(401, 'OAuth session expired, please log in again');
+      }
+      rethrow;
+    }
   }
 
   Future<void> saveZoomLevel(double zoom) async {
@@ -74,10 +196,12 @@ class ApiService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Map<String, String> _headers() {
+  // JSON-LD is requested explicitly: plain JSON collections carry no
+  // pagination links, which silently truncated every list to one page (ADR-001).
+  Map<String, String> _headers({String contentType = 'application/json'}) {
     final headers = {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
+      'Content-Type': contentType,
+      'Accept': 'application/ld+json',
     };
     if (token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
@@ -95,30 +219,45 @@ class ApiService extends ChangeNotifier {
 
   static const _timeout = Duration(seconds: 10);
 
+  /// Sends a request with a fresh token; on 401 in OAuth mode refreshes the
+  /// token once and retries (the token may have been revoked server-side).
+  Future<http.Response> _send(
+    Future<http.Response> Function() request, {
+    Duration timeout = _timeout,
+  }) async {
+    await _ensureFreshToken();
+    var r = await request().timeout(
+      timeout,
+      onTimeout: () => throw TimeoutException('No server response (timeout ${timeout.inSeconds}s)'),
+    );
+    if (r.statusCode == 401 && authMethod == 'oauth') {
+      await _ensureFreshToken(force: true);
+      r = await request().timeout(
+        timeout,
+        onTimeout: () => throw TimeoutException('No server response (timeout ${timeout.inSeconds}s)'),
+      );
+    }
+    return r;
+  }
+
   Future<http.Response> _get(Uri uri) =>
-      http.get(uri, headers: _headers()).timeout(
-        _timeout,
-        onTimeout: () => throw TimeoutException('No server response (timeout 10s)'),
-      );
+      _send(() => _client.get(uri, headers: _headers()));
 
-  Future<http.Response> _patch(Uri uri, String body) =>
-      http.patch(
+  Future<http.Response> _patch(Uri uri, Map<String, dynamic> body) => _send(() => _client.patch(
         uri,
-        headers: {..._headers(), 'Content-Type': 'application/merge-patch+json'},
-        body: body,
-      ).timeout(
-        _timeout,
-        onTimeout: () => throw TimeoutException('No server response (timeout 10s)'),
-      );
+        headers: _headers(contentType: 'application/merge-patch+json'),
+        body: json.encode(body),
+      ));
 
-  Future<http.Response> _post(Uri uri, String body) =>
-      http.post(
-        uri,
-        headers: _headers(),
-        body: body,
-      ).timeout(
-        _timeout,
-        onTimeout: () => throw TimeoutException('No server response (timeout 10s)'),
+  Future<http.Response> _post(Uri uri, Map<String, dynamic> body,
+          {Duration timeout = _timeout}) =>
+      _send(
+        () => _client.post(
+          uri,
+          headers: _headers(contentType: 'application/ld+json'),
+          body: json.encode(body),
+        ),
+        timeout: timeout,
       );
 
   /// Wyciąga czytelny opis błędu z odpowiedzi PartDB (hydra:description / violations / detail).
@@ -126,25 +265,56 @@ class ApiService extends ChangeNotifier {
     try {
       final decoded = json.decode(r.body);
       if (decoded is Map) {
-        // API Platform validation error
-        final desc = decoded['hydra:description']?.toString();
-        if (desc != null && desc.isNotEmpty) return desc;
-        // violations list
         final violations = decoded['violations'];
         if (violations is List && violations.isNotEmpty) {
           return violations
               .map((v) => '${v['propertyPath']}: ${v['message']}')
               .join(', ');
         }
-        // generic detail
-        final detail = decoded['detail']?.toString();
-        if (detail != null && detail.isNotEmpty) return detail;
-        final title = decoded['title']?.toString();
-        if (title != null && title.isNotEmpty) return title;
+        for (final key in ['hydra:description', 'description', 'detail', 'title', 'hydra:title']) {
+          final v = decoded[key]?.toString();
+          if (v != null && v.isNotEmpty) return v;
+        }
       }
     } catch (_) {}
     return '$fallback (${r.statusCode})';
   }
+
+  /// Fetches every page of a Hydra collection. Handles both prefixed
+  /// (`hydra:member`) and unprefixed (`member`) JSON-LD output.
+  Future<List<Map<String, dynamic>>> _fetchPaged(
+    String path, {
+    required String errorLabel,
+    int maxItems = 20000,
+  }) async {
+    final List<Map<String, dynamic>> all = [];
+    String? nextUrl = _join(path);
+
+    while (nextUrl != null && all.length < maxItems) {
+      final r = await _get(Uri.parse(nextUrl));
+      if (r.statusCode != 200) {
+        throw ApiException(r.statusCode, _extractError(r, errorLabel));
+      }
+      final decoded = json.decode(r.body);
+      if (decoded is List) {
+        all.addAll(decoded.whereType<Map>().map((m) => Map<String, dynamic>.from(m)));
+        break;
+      }
+      if (decoded is! Map) break;
+      final members = decoded['hydra:member'] ?? decoded['member'];
+      if (members is List) {
+        all.addAll(members.whereType<Map>().map((m) => Map<String, dynamic>.from(m)));
+      }
+      final view = decoded['hydra:view'] ?? decoded['view'];
+      final next = view is Map ? (view['hydra:next'] ?? view['next'])?.toString() : null;
+      nextUrl = next != null ? _absolute(next) : null;
+    }
+    return all;
+  }
+
+  /// `hydra:next` is a root-relative path; the base URL may contain a
+  /// subdirectory (e.g. https://host/partdb) which the path already includes.
+  String _absolute(String pathOrUrl) => Uri.parse(baseUrl).resolve(pathOrUrl).toString();
 
   Future<Map<String, dynamic>> getCurrentTokenInfo() async {
     final r = await _get(Uri.parse(_join('/api/tokens/current')));
@@ -156,300 +326,162 @@ class ApiService extends ChangeNotifier {
   }
 
   Future<Part> findPartByIPN(String ipn) async {
-    final r = await _get(Uri.parse(_join('/api/parts?ipn=${Uri.encodeQueryComponent(ipn)}')));
-
-    if (r.statusCode == 200) {
-      final decoded = json.decode(r.body);
-      if (kDebugMode) {
-        print('DEBUG: findPartByIPN response = $decoded');
-      }
-
-      if (decoded is Map && decoded.containsKey('hydra:member')) {
-        final members = decoded['hydra:member'];
-        if (members is List && members.isNotEmpty) {
-          return Part.fromJson(Map<String, dynamic>.from(members.first));
-        } else {
-          throw ApiException(404, 'Part not found: IPN=$ipn');
-        }
-      } else if (decoded is List && decoded.isNotEmpty) {
-        return Part.fromJson(Map<String, dynamic>.from(decoded.first));
-      } else if (decoded is Map && decoded.containsKey('id')) {
-        return Part.fromJson(Map<String, dynamic>.from(decoded));
-      } else {
-        throw ApiException(404, 'Part not found: IPN=$ipn');
-      }
-    } else {
-      throw ApiException(r.statusCode, 'IPN search error (${r.statusCode})');
-    }
+    final members = await _fetchPaged(
+      '/api/parts?ipn=${Uri.encodeQueryComponent(ipn)}',
+      errorLabel: 'IPN search error',
+      maxItems: 1,
+    );
+    if (members.isEmpty) throw ApiException(404, 'Part not found: IPN=$ipn');
+    return Part.fromJson(members.first);
   }
 
   Future<List<Part>> fetchAllParts() async {
-    final List allMembers = [];
-    String? nextUrl = _join('/api/parts?itemsPerPage=100');
-
-    while (nextUrl != null && allMembers.length < 2000) {
-      final r = await _get(Uri.parse(nextUrl));
-      if (r.statusCode != 200) {
-        throw ApiException(r.statusCode, 'Fetch parts error (${r.statusCode})');
-      }
-      final decoded = json.decode(r.body);
-      if (decoded is Map && decoded.containsKey('hydra:member')) {
-        allMembers.addAll(decoded['hydra:member'] as List);
-        final next = decoded['hydra:view']?['hydra:next'] as String?;
-        nextUrl = next != null ? _join(next) : null;
-      } else if (decoded is List) {
-        allMembers.addAll(decoded);
-        nextUrl = null;
-      } else {
-        nextUrl = null;
-      }
-    }
-
-    return allMembers
-        .map((m) => Part.fromJson(Map<String, dynamic>.from(m as Map)))
-        .toList();
+    final members = await _fetchPaged('/api/parts?itemsPerPage=100', errorLabel: 'Fetch parts error');
+    return members.map(Part.fromJson).toList();
   }
 
-  /// Szuka części po nazwie po stronie serwera (bez pobierania całej listy).
-  /// Dla trybów param/value nadal używa [searchPartsAdvanced].
-  Future<List<Part>> searchByName(String query) async {
-    final encoded = Uri.encodeQueryComponent(query);
-    final List allMembers = [];
-    String? nextUrl = _join('/api/parts?name=$encoded&itemsPerPage=100');
-
-    while (nextUrl != null && allMembers.length < 200) {
-      final r = await _get(Uri.parse(nextUrl));
-      if (r.statusCode != 200) {
-        throw ApiException(r.statusCode, 'Search error (${r.statusCode})');
-      }
-      final decoded = json.decode(r.body);
-      if (decoded is Map && decoded.containsKey('hydra:member')) {
-        allMembers.addAll(decoded['hydra:member'] as List);
-        final next = decoded['hydra:view']?['hydra:next'] as String?;
-        nextUrl = next != null ? _join(next) : null;
-      } else if (decoded is List) {
-        allMembers.addAll(decoded);
-        nextUrl = null;
-      } else {
-        nextUrl = null;
-      }
-    }
-
-    return allMembers
-        .map((m) => Part.fromJson(Map<String, dynamic>.from(m as Map)))
-        .toList();
-  }
-
-  Future<List<Part>> searchPartsAdvanced(String query,
-      {bool searchInParams = true, bool searchInValues = true}) async {
-    final lowerQuery = query.toLowerCase();
-    final allParts = await fetchAllParts();
-    final List<Part> results = [];
-
-    for (final part in allParts) {
-      final name = part.name.toLowerCase();
-      final ipn = part.partNumber.toLowerCase();
-      final unit = part.unit.toLowerCase();
-      final paramNames = part.parameters.map((p) => p.name.toLowerCase()).join(' ');
-      final paramValues = part.parameters.map((p) => p.value.toLowerCase()).join(' ');
-
-      bool match = name.contains(lowerQuery) ||
-          ipn.contains(lowerQuery) ||
-          unit.contains(lowerQuery);
-
-      if (!match && searchInParams) match = paramNames.contains(lowerQuery);
-      if (!match && searchInValues) match = paramValues.contains(lowerQuery);
-
-      if (match) results.add(part);
-    }
-
-    return results;
-  }
-
-  Future<PartLot> patchPartLot(int lotId, double newAmount, {String? comment}) async {
-    final body = <String, dynamic>{'amount': newAmount};
-    if (comment != null && comment.isNotEmpty) body['description'] = comment;
-
-    final r = await _patch(
-      Uri.parse(_join('/api/part_lots/$lotId')),
-      json.encode(body),
+  /// Parts with a minimum stock set — the only candidates for "low stock".
+  Future<List<Part>> fetchPartsWithMinAmount() async {
+    final members = await _fetchPaged(
+      '/api/parts?${Uri.encodeQueryComponent('minamount[gt]')}=0&itemsPerPage=100',
+      errorLabel: 'Fetch parts error',
     );
+    return members.map(Part.fromJson).toList();
+  }
+
+  /// Server-side text search (substring) over name, IPN, MPN and description.
+  /// Part-DB's LikeFilter matches exactly unless `%` wildcards are used.
+  Future<List<Part>> searchParts(String query) async {
+    final pattern = Uri.encodeQueryComponent('%$query%');
+    const fields = ['name', 'ipn', 'manufacturer_product_number', 'description'];
+    final results = await Future.wait(fields.map((f) => _fetchPaged(
+          '/api/parts?$f=$pattern&itemsPerPage=100',
+          errorLabel: 'Search error',
+          maxItems: 300,
+        )));
+
+    final seen = <int>{};
+    final parts = <Part>[];
+    for (final list in results) {
+      for (final m in list) {
+        final p = Part.fromJson(m);
+        if (seen.add(p.id)) parts.add(p);
+      }
+    }
+    return parts;
+  }
+
+  /// Matches parameter names. Collection responses include parameter names
+  /// (but not values), so this needs no per-part requests.
+  Future<List<Part>> searchByParameterName(String query) async {
+    final q = query.toLowerCase();
+    final all = await fetchAllParts();
+    return all
+        .where((p) => p.parameters.any((param) => param.name.toLowerCase().contains(q)))
+        .toList();
+  }
+
+  Future<PartLot> patchPartLot(
+    int lotId,
+    double newAmount, {
+    String? note,
+    String existingComment = '',
+    bool stocktake = false,
+  }) async {
+    final body = <String, dynamic>{'amount': newAmount};
+    if (note != null && note.isNotEmpty) {
+      body['comment'] = appendLotNote(existingComment, note);
+    }
+    if (stocktake) {
+      body['last_stocktake_at'] = DateTime.now().toUtc().toIso8601String();
+    }
+
+    final r = await _patch(Uri.parse(_join('/api/part_lots/$lotId')), body);
 
     if (r.statusCode == 200) {
       return PartLot.fromJson(Map<String, dynamic>.from(json.decode(r.body)));
     } else {
-      throw ApiException(r.statusCode, 'Stock save error (${r.statusCode})');
+      throw ApiException(r.statusCode, _extractError(r, 'Stock save error'));
     }
   }
 
-  Future<void> patchPartParameter(int parameterId, String newValue) async {
-    final r = await _patch(
-      Uri.parse(_join('/api/part_parameters/$parameterId')),
-      json.encode({'value': newValue}),
-    );
+  /// Prepends a dated entry to a lot's comment instead of overwriting it
+  /// (Part-DB has no API for event-log comments, see ADR-004).
+  @visibleForTesting
+  static String appendLotNote(String existing, String note, {DateTime? now}) {
+    final d = (now ?? DateTime.now()).toLocal();
+    final date = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final entry = '[$date] $note';
+    return existing.trim().isEmpty ? entry : '$entry\n${existing.trim()}';
+  }
 
+  /// Writes the parameter's value to the field it came from
+  /// (`value_text` or `value_typical`), see [PartParameter.editableField].
+  Future<void> patchPartParameter(PartParameter param, String newValue) async {
+    final field = param.editableField;
+    if (field == null) {
+      throw const ApiException(0, 'This parameter is a range and can only be edited in Part-DB');
+    }
+    final dynamic value;
+    if (field == 'value_typical') {
+      final trimmed = newValue.trim();
+      if (trimmed.isEmpty) {
+        value = null;
+      } else {
+        final parsed = double.tryParse(trimmed.replaceAll(',', '.'));
+        if (parsed == null) throw ApiException(0, 'Not a number: $newValue');
+        value = parsed;
+      }
+    } else {
+      value = newValue;
+    }
+
+    final r = await _patch(Uri.parse(_join('/api/parameters/${param.id}')), {field: value});
     if (r.statusCode != 200) {
-      throw ApiException(r.statusCode, 'Parameter save error (${r.statusCode})');
+      throw ApiException(r.statusCode, _extractError(r, 'Parameter save error'));
     }
   }
 
   Future<void> patchPartIPN(int partId, String newIpn) async {
-    final r = await _patch(
-      Uri.parse(_join('/api/parts/$partId')),
-      json.encode({'ipn': newIpn}),
-    );
-
+    final r = await _patch(Uri.parse(_join('/api/parts/$partId')), {'ipn': newIpn});
     if (r.statusCode != 200) {
-      throw ApiException(r.statusCode, 'IPN save error (${r.statusCode})');
-    }
-  }
-
-  Future<PartDetails> fetchPartParameters(int partId) async {
-    final r = await _get(Uri.parse(_join('/api/parts/$partId')));
-
-    if (r.statusCode == 200) {
-      final decoded = json.decode(r.body);
-      if (kDebugMode) {
-        print('DEBUG: fetchPartParameters for partId=$partId -> $decoded');
-      }
-
-      final List<PartParameter> params = [];
-      final rawParams = (decoded['parameters'] is List)
-          ? decoded['parameters']
-          : (decoded['part_parameters'] ?? []);
-
-      for (final p in rawParams) {
-        if (p is Map) {
-          final casted = p.map((k, v) => MapEntry(k.toString(), v));
-          params.add(PartParameter.fromJson(casted));
-        } else if (p is String) {
-          params.add(PartParameter(id: 0, name: p, value: '', unit: ''));
-        }
-      }
-
-      // Wyciągnij kategorię i producenta z pełnej odpowiedzi
-      String category = '';
-      final cat = decoded['category'];
-      if (cat is Map) {
-        category = cat['name']?.toString() ?? '';
-      } else if (cat is String && !cat.startsWith('/api/') && !cat.startsWith('http')) {
-        category = cat;
-      }
-
-      String manufacturer = '';
-      final mfr = decoded['manufacturer'];
-      if (mfr is Map) {
-        manufacturer = mfr['name']?.toString() ?? '';
-      } else if (decoded['manufacturers'] is List) {
-        final list = decoded['manufacturers'] as List;
-        if (list.isNotEmpty && list.first is Map) {
-          final m = list.first as Map;
-          final inner = m['manufacturer'];
-          if (inner is Map) manufacturer = inner['name']?.toString() ?? '';
-        }
-      }
-
-      return PartDetails(params: params, category: category, manufacturer: manufacturer);
-    } else {
-      throw ApiException(r.statusCode, 'Fetch parameters error (${r.statusCode})');
+      throw ApiException(r.statusCode, _extractError(r, 'IPN save error'));
     }
   }
 
   Future<List<PartCategory>> fetchCategories() async {
-    final List allMembers = [];
-    String? nextUrl = _join('/api/categories?itemsPerPage=200');
-
-    while (nextUrl != null) {
-      final r = await _get(Uri.parse(nextUrl));
-      if (r.statusCode != 200) {
-        throw ApiException(r.statusCode, 'Fetch categories error (${r.statusCode})');
-      }
-      final decoded = json.decode(r.body);
-      if (decoded is Map && decoded.containsKey('hydra:member')) {
-        allMembers.addAll(decoded['hydra:member'] as List);
-        final next = decoded['hydra:view']?['hydra:next'] as String?;
-        nextUrl = next != null ? _join(next) : null;
-      } else if (decoded is List) {
-        allMembers.addAll(decoded);
-        nextUrl = null;
-      } else {
-        nextUrl = null;
-      }
-    }
-
-    return allMembers
-        .map((m) => PartCategory.fromJson(Map<String, dynamic>.from(m as Map)))
-        .toList();
+    final members = await _fetchPaged('/api/categories?itemsPerPage=200', errorLabel: 'Fetch categories error');
+    return members.map(PartCategory.fromJson).toList();
   }
 
+  /// Full part including parameter values, category and manufacturer.
   Future<Part> fetchPartById(int partId) async {
     final r = await _get(Uri.parse(_join('/api/parts/$partId')));
     if (r.statusCode == 200) {
       return Part.fromJson(Map<String, dynamic>.from(json.decode(r.body)));
     } else {
-      throw ApiException(r.statusCode, 'Fetch part error (${r.statusCode})');
+      throw ApiException(r.statusCode, _extractError(r, 'Fetch part error'));
     }
   }
 
   Future<List<Part>> fetchPartsNeedingReview() async {
-    final List allMembers = [];
-    String? nextUrl = _join('/api/parts?needs_review=true&itemsPerPage=100');
-
-    while (nextUrl != null && allMembers.length < 2000) {
-      final r = await _get(Uri.parse(nextUrl));
-      if (r.statusCode != 200) {
-        throw ApiException(r.statusCode, 'Fetch review parts error (${r.statusCode})');
-      }
-      final decoded = json.decode(r.body);
-      if (decoded is Map && decoded.containsKey('hydra:member')) {
-        allMembers.addAll(decoded['hydra:member'] as List);
-        final next = decoded['hydra:view']?['hydra:next'] as String?;
-        nextUrl = next != null ? _join(next) : null;
-      } else if (decoded is List) {
-        allMembers.addAll(decoded);
-        nextUrl = null;
-      } else {
-        nextUrl = null;
-      }
-    }
-
-    return allMembers
-        .map((m) => Part.fromJson(Map<String, dynamic>.from(m as Map)))
-        .toList();
+    final members = await _fetchPaged(
+      '/api/parts?needs_review=true&itemsPerPage=100',
+      errorLabel: 'Fetch review parts error',
+    );
+    return members.map(Part.fromJson).toList();
   }
 
   Future<List<StorageLocation>> fetchStorageLocations() async {
-    final List allMembers = [];
-    String? nextUrl = _join('/api/storage_locations?itemsPerPage=200');
-
-    while (nextUrl != null) {
-      final r = await _get(Uri.parse(nextUrl));
-      if (r.statusCode != 200) {
-        throw ApiException(r.statusCode, 'Fetch locations error (${r.statusCode})');
-      }
-      final decoded = json.decode(r.body);
-      if (decoded is Map && decoded.containsKey('hydra:member')) {
-        allMembers.addAll(decoded['hydra:member'] as List);
-        final next = decoded['hydra:view']?['hydra:next'] as String?;
-        nextUrl = next != null ? _join(next) : null;
-      } else if (decoded is List) {
-        allMembers.addAll(decoded);
-        nextUrl = null;
-      } else {
-        nextUrl = null;
-      }
-    }
-
-    return allMembers
-        .map((m) => StorageLocation.fromJson(Map<String, dynamic>.from(m as Map)))
-        .toList();
+    final members = await _fetchPaged(
+      '/api/storage_locations?itemsPerPage=200',
+      errorLabel: 'Fetch locations error',
+    );
+    return members.map(StorageLocation.fromJson).toList();
   }
 
   Future<void> patchPartNeedsReview(int partId, bool value) async {
-    final r = await _patch(
-      Uri.parse(_join('/api/parts/$partId')),
-      json.encode({'needs_review': value}),
-    );
+    final r = await _patch(Uri.parse(_join('/api/parts/$partId')), {'needs_review': value});
     if (r.statusCode != 200) {
       throw ApiException(r.statusCode, _extractError(r, 'Save needs_review error'));
     }
@@ -458,7 +490,7 @@ class ApiService extends ChangeNotifier {
   Future<void> patchPartLotStorageLocation(int lotId, String locationIri) async {
     final r = await _patch(
       Uri.parse(_join('/api/part_lots/$lotId')),
-      json.encode({'storage_location': locationIri}),
+      {'storage_location': locationIri},
     );
     if (r.statusCode != 200) {
       throw ApiException(r.statusCode, _extractError(r, 'Save lot location error'));
@@ -466,10 +498,7 @@ class ApiService extends ChangeNotifier {
   }
 
   Future<void> patchPartLotAmount(int lotId, double amount) async {
-    final r = await _patch(
-      Uri.parse(_join('/api/part_lots/$lotId')),
-      json.encode({'amount': amount}),
-    );
+    final r = await _patch(Uri.parse(_join('/api/part_lots/$lotId')), {'amount': amount});
     if (r.statusCode != 200) {
       throw ApiException(r.statusCode, _extractError(r, 'Save lot amount error'));
     }
@@ -479,7 +508,7 @@ class ApiService extends ChangeNotifier {
   Future<PartLot> createPartLot(int partId, double amount, String locationIri) async {
     final postR = await _post(
       Uri.parse(_join('/api/part_lots')),
-      json.encode({'part': '/api/parts/$partId', 'amount': amount}),
+      {'part': '/api/parts/$partId', 'amount': amount},
     );
     if (postR.statusCode != 201) {
       throw ApiException(postR.statusCode, _extractError(postR, 'Create lot error'));
@@ -496,65 +525,51 @@ class ApiService extends ChangeNotifier {
   Future<String?> _getDefaultAttachmentTypeIri() async {
     if (_defaultAttachmentTypeIri != null) return _defaultAttachmentTypeIri;
     try {
-      final r = await _get(Uri.parse(_join('/api/attachment_types?itemsPerPage=1')));
-      if (r.statusCode == 200) {
-        final decoded = json.decode(r.body);
-        final members = decoded is Map
-            ? (decoded['hydra:member'] ?? decoded['member'] ?? [])
-            : decoded;
-        if (members is List && members.isNotEmpty) {
-          final iri = members.first['@id']?.toString() ??
-              '/api/attachment_types/${members.first['id']}';
-          _defaultAttachmentTypeIri = iri;
-          return iri;
-        }
+      final members = await _fetchPaged(
+        '/api/attachment_types?itemsPerPage=1',
+        errorLabel: 'Fetch attachment types error',
+        maxItems: 1,
+      );
+      if (members.isNotEmpty) {
+        final first = members.first;
+        _defaultAttachmentTypeIri =
+            first['@id']?.toString() ?? '/api/attachment_types/${first['id']}';
       }
     } catch (_) {
-      // typy opcjonalne — kontynuuj bez nich
+      // handled by the caller — attachment_type is required by the server
     }
-    return null;
+    return _defaultAttachmentTypeIri;
   }
 
+  /// Uploads an image as a part attachment. Part-DB expects the file in an
+  /// `upload` object (AttachmentUpload DTO) and requires an attachment type.
   Future<void> uploadAttachment(int partId, Uint8List imageBytes, String filename) async {
-    final base64data = base64Encode(imageBytes);
     final mimeType = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-    final dataUrl = 'data:$mimeType;base64,$base64data';
     final attachmentTypeIri = await _getDefaultAttachmentTypeIri();
+    if (attachmentTypeIri == null) {
+      throw const ApiException(0, 'No attachment type defined in Part-DB');
+    }
 
-    final bodyMap = <String, dynamic>{
-      'name': filename,
-      'element': '/api/parts/$partId',
-      'uploadFile': dataUrl,
-    };
-    if (attachmentTypeIri != null) bodyMap['attachment_type'] = attachmentTypeIri;
-    final body = json.encode(bodyMap);
-
-    final r = await http.post(
+    final r = await _post(
       Uri.parse(_join('/api/attachments')),
-      headers: {..._headers(), 'Content-Type': 'application/ld+json'},
-      body: body,
-    ).timeout(
-      const Duration(seconds: 30),
-      onTimeout: () => throw TimeoutException('Timeout przy wysyłaniu zdjęcia'),
+      {
+        'name': filename,
+        'element': '/api/parts/$partId',
+        'attachment_type': attachmentTypeIri,
+        'upload': {
+          'data': 'data:$mimeType;base64,${base64Encode(imageBytes)}',
+          'filename': filename,
+          'private': false,
+          'becomePreviewIfEmpty': true,
+        },
+      },
+      timeout: const Duration(seconds: 30),
     );
 
     if (r.statusCode != 201 && r.statusCode != 200) {
       throw ApiException(r.statusCode, _extractError(r, 'Upload attachment error'));
     }
   }
-
-}
-
-class PartDetails {
-  final List<PartParameter> params;
-  final String category;
-  final String manufacturer;
-
-  const PartDetails({
-    required this.params,
-    this.category = '',
-    this.manufacturer = '',
-  });
 }
 
 class PartCategory {

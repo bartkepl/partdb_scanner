@@ -29,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Test
+        run: flutter test
+
       - name: Get version from pubspec.yaml
         id: version
         run: |

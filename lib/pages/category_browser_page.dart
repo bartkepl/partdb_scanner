@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import '../models/amount.dart';
 import '../models/part.dart';
 import '../services/api_service.dart';
 import 'part_detail_page.dart';
@@ -262,7 +263,7 @@ class _CategoryPartsPageState extends State<_CategoryPartsPage> {
                           title: Text(p.name),
                           subtitle: Text([
                             if (p.partNumber.isNotEmpty) 'IPN: ${p.partNumber}',
-                            'Stock: ${p.totalStock}',
+                            AppLocalizations.of(context)!.stockAmount(formatAmount(p.totalStock)),
                             if (p.manufacturer.isNotEmpty) p.manufacturer,
                           ].join(' • ')),
                           trailing: p.isLowStock

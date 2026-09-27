@@ -147,6 +147,68 @@ class AppLocalizationsPl extends AppLocalizations {
   String get configLanguage => 'Język';
 
   @override
+  String get configAuthMethod => 'Metoda logowania';
+
+  @override
+  String get configAuthMethodToken => 'Token API';
+
+  @override
+  String get configAuthMethodOAuth => 'OAuth';
+
+  @override
+  String get configOAuthLogin => 'Zaloguj przez OAuth';
+
+  @override
+  String get configOAuthLoggingIn => 'Logowanie...';
+
+  @override
+  String configOAuthLoggedInAs(String user) {
+    return '✅ Zalogowano przez OAuth (user: $user)';
+  }
+
+  @override
+  String configOAuthLoggedInButFailed(String error) {
+    return '⚠️ Zalogowano przez OAuth, ale weryfikacja nie powiodła się: $error';
+  }
+
+  @override
+  String get configOAuthLogout => 'Wyloguj';
+
+  @override
+  String get configOAuthCancelled => 'Anulowano logowanie OAuth';
+
+  @override
+  String configOAuthFailed(String error) {
+    return 'Błąd logowania OAuth: $error';
+  }
+
+  @override
+  String get configOAuthNeedsUrl => 'Najpierw podaj Base URL';
+
+  @override
+  String get configOAuthExplanation =>
+      'Zaloguj się kontem Part-DB zamiast wklejać token API. Wymaga Part-DB 2.15 lub nowszego z włączonym serwerem OAuth.';
+
+  @override
+  String get configOAuthClientIdTitle => 'Wymagany Client ID OAuth';
+
+  @override
+  String get configOAuthClientIdExplanation =>
+      'Automatyczna rejestracja jest wyłączona na tym serwerze. Poproś administratora Part-DB o utworzenie klienta OAuth w Narzędzia → OAuth Clients, używając poniższego redirect URI, a następnie wklej otrzymany Client ID.';
+
+  @override
+  String get configOAuthRedirectUriLabel => 'Redirect URI';
+
+  @override
+  String get configOAuthRedirectUriCopied => 'Skopiowano redirect URI';
+
+  @override
+  String get configOAuthClientIdLabel => 'Client ID';
+
+  @override
+  String get configOAuthClientIdContinue => 'Dalej';
+
+  @override
   String get searchTitle => 'Wyszukaj część';
 
   @override
@@ -216,7 +278,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noLowStockParts => 'Brak części z niskim stanem';
 
   @override
-  String savedQty(String name, int qty) {
+  String savedQty(String name, String qty) {
     return '✅ $name: $qty szt.';
   }
 
@@ -254,7 +316,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get fetchParamsError => 'Nie udało się pobrać parametrów';
 
   @override
-  String savedLot(String location, int qty) {
+  String savedLot(String location, String qty) {
     return 'Zapisano: $location = $qty';
   }
 
@@ -431,7 +493,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String stockAmount(int amount) {
+  String stockAmount(String amount) {
     return 'Stan: $amount';
   }
 
@@ -587,5 +649,16 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String scanMode(String mode) {
     return 'Tryb: $mode';
+  }
+
+  @override
+  String get invalidAmount => 'Nieprawidłowa ilość';
+
+  @override
+  String get paramRangeReadOnly => 'Zakres wartości — edytuj w Part-DB';
+
+  @override
+  String indexingParameters(int done, int total) {
+    return 'Indeksowanie wartości parametrów $done/$total…';
   }
 }

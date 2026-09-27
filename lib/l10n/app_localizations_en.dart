@@ -146,6 +146,68 @@ class AppLocalizationsEn extends AppLocalizations {
   String get configLanguage => 'Language';
 
   @override
+  String get configAuthMethod => 'Login method';
+
+  @override
+  String get configAuthMethodToken => 'API Token';
+
+  @override
+  String get configAuthMethodOAuth => 'OAuth';
+
+  @override
+  String get configOAuthLogin => 'Log in via OAuth';
+
+  @override
+  String get configOAuthLoggingIn => 'Logging in...';
+
+  @override
+  String configOAuthLoggedInAs(String user) {
+    return '✅ Logged in via OAuth (user: $user)';
+  }
+
+  @override
+  String configOAuthLoggedInButFailed(String error) {
+    return '⚠️ Logged in via OAuth, but verification failed: $error';
+  }
+
+  @override
+  String get configOAuthLogout => 'Log out';
+
+  @override
+  String get configOAuthCancelled => 'OAuth login cancelled';
+
+  @override
+  String configOAuthFailed(String error) {
+    return 'OAuth login error: $error';
+  }
+
+  @override
+  String get configOAuthNeedsUrl => 'Enter the Base URL first';
+
+  @override
+  String get configOAuthExplanation =>
+      'Log in with your Part-DB account instead of pasting an API token. Requires Part-DB 2.15 or newer with the OAuth server enabled.';
+
+  @override
+  String get configOAuthClientIdTitle => 'OAuth Client ID needed';
+
+  @override
+  String get configOAuthClientIdExplanation =>
+      'Automatic registration is disabled on this server. Ask your Part-DB admin to create an OAuth client under Tools → OAuth Clients using the redirect URI below, then paste the Client ID they give you.';
+
+  @override
+  String get configOAuthRedirectUriLabel => 'Redirect URI';
+
+  @override
+  String get configOAuthRedirectUriCopied => 'Redirect URI copied';
+
+  @override
+  String get configOAuthClientIdLabel => 'Client ID';
+
+  @override
+  String get configOAuthClientIdContinue => 'Continue';
+
+  @override
   String get searchTitle => 'Search part';
 
   @override
@@ -215,7 +277,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noLowStockParts => 'No low stock parts';
 
   @override
-  String savedQty(String name, int qty) {
+  String savedQty(String name, String qty) {
     return '✅ $name: $qty pcs.';
   }
 
@@ -253,7 +315,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fetchParamsError => 'Could not fetch parameters';
 
   @override
-  String savedLot(String location, int qty) {
+  String savedLot(String location, String qty) {
     return 'Saved: $location = $qty';
   }
 
@@ -429,7 +491,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String stockAmount(int amount) {
+  String stockAmount(String amount) {
     return 'Stock: $amount';
   }
 
@@ -584,5 +646,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String scanMode(String mode) {
     return 'Mode: $mode';
+  }
+
+  @override
+  String get invalidAmount => 'Invalid amount';
+
+  @override
+  String get paramRangeReadOnly => 'Range value — edit in Part-DB';
+
+  @override
+  String indexingParameters(int done, int total) {
+    return 'Indexing parameter values $done/$total…';
   }
 }

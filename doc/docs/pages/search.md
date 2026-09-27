@@ -77,7 +77,7 @@ Visible on list items for parts with **exactly one** storage location:
 
 - **`−` / `+`** – change by 1 down / up
 - **Quantity field** – type a number directly
-- **`💬`** – optional comment (saved in the lot's `description` field)
+- **`💬`** – optional comment (prepended as a dated line to the lot's `comment` field)
 - **`✓`** – confirm and send the PATCH to the server
 
 For parts with multiple locations, a button that opens the full details is shown instead of the quick adjust.

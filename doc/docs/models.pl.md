@@ -24,8 +24,9 @@ class Part {
   List<PartParameter> parameters;
 
   // Pola obliczane
-  int get totalStock;        // suma amount ze wszystkich partLots
-  bool get isLowStock;       // totalStock < minAmount && minAmount > 0
+  double get totalStock;     // suma amount z partii o znanej ilości
+  bool get hasUnknownStock;  // któraś partia ma instock_unknown
+  bool get isLowStock;       // minAmount > 0 && !hasUnknownStock && totalStock < minAmount
 }
 ```
 
@@ -43,8 +44,12 @@ class Part {
 | `tags` | `String` | Tagi rozdzielone przecinkami |
 | `partLots` | `List<PartLot>` | Lokalizacje z ilościami |
 | `parameters` | `List<PartParameter>` | Parametry techniczne |
-| `totalStock` | `int` | Obliczony: suma ilości ze wszystkich `partLots` |
-| `isLowStock` | `bool` | Obliczony: `minAmount > 0 && totalStock < minAmount` |
+| `totalStock` | `double` | Obliczony: suma ilości z `partLots` (bez partii z `instock_unknown`) |
+| `hasUnknownStock` | `bool` | Obliczony: co najmniej jedna partia ma nieznaną ilość |
+| `isLowStock` | `bool` | Obliczony: `minAmount > 0 && !hasUnknownStock && totalStock < minAmount` |
+
+!!! note
+    `minAmount` odczytywane jest z pola API `minamount`. Ilości są liczbami zmiennoprzecinkowymi i nigdy nie są zaokrąglane; interfejs formatuje je funkcją `formatAmount()` (`12`, `2.5`).
 
 ---
 
@@ -56,7 +61,11 @@ Reprezentuje partię magazynową – ilość w konkretnej lokalizacji.
 class PartLot {
   final int id;
   final String locationName;
-  final double amount;
+  final String locationIri;
+  final String description;
+  String comment;
+  final bool instockUnknown;
+  double amount;
 }
 ```
 
@@ -65,6 +74,9 @@ class PartLot {
 | `id` | `int` | Identyfikator partii w Part-DB |
 | `locationName` | `String` | Nazwa lokalizacji (szuflada, regał...) |
 | `amount` | `double` | Ilość w tej lokalizacji |
+| `description` | `String` | Opis partii (aplikacja go nie modyfikuje) |
+| `comment` | `String` | Komentarz partii; notatki do zmian stanu dopisywane są na początku jako datowane linie |
+| `instockUnknown` | `bool` | Ilość w tej lokalizacji jest nieznana |
 
 ---
 
@@ -76,8 +88,10 @@ Pojedynczy parametr techniczny części.
 class PartParameter {
   final int id;
   final String name;
-  final String value;
+  String value;               // wartość do wyświetlenia
   final String unit;
+  final String? editableField; // 'value_text', 'value_typical' lub null (zakres)
+  final String editableValue;  // surowa wartość pola editableField
 }
 ```
 
@@ -87,9 +101,10 @@ class PartParameter {
 | `name` | `String` | Nazwa parametru (np. „Wartość", „Obudowa") |
 | `value` | `String` | Wartość tekstowa (parsowana z kilku możliwych pól API) |
 | `unit` | `String` | Jednostka (np. „Ω", „F", „V") |
+| `editableField` | `String?` | Pole API, do którego aplikacja zapisuje zmianę; `null` dla zakresów min/max (tylko odczyt) |
 
 !!! note "Parsowanie wartości"
-    API Part-DB może zwrócić wartość parametru w polu `value`, `value_text` lub `formatted`. Aplikacja sprawdza kolejno każde z tych pól.
+    Wartość do wyświetlenia pochodzi kolejno z `formatted`, `value_text`, `value_typical`, a na końcu `value_min … value_max`. Lista części zwraca tylko nazwy parametrów; wartości pochodzą z `GET /api/parts/{id}`.
 
 ---
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../models/amount.dart';
 import '../models/part.dart';
 
 class ExportService {
@@ -13,8 +14,8 @@ class ExportService {
         p.id,
         _esc(p.partNumber),
         _esc(p.name),
-        p.totalStock,
-        p.minAmount.toInt(),
+        formatAmount(p.totalStock),
+        formatAmount(p.minAmount),
         _esc(p.category),
         _esc(p.manufacturer),
         _esc(p.description),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import '../models/amount.dart';
 import '../models/part.dart';
 import '../services/api_service.dart';
 import 'barcode_scan_page.dart';
@@ -7,8 +8,8 @@ import 'barcode_scan_page.dart';
 class _StockEntry {
   final Part part;
   final PartLot lot;
-  final int originalAmount;
-  int countedAmount;
+  final double originalAmount;
+  double countedAmount;
 
   _StockEntry({
     required this.part,
@@ -18,7 +19,7 @@ class _StockEntry {
   });
 
   bool get hasDiscrepancy => countedAmount != originalAmount;
-  int get delta => countedAmount - originalAmount;
+  double get delta => countedAmount - originalAmount;
 }
 
 class StockTakingPage extends StatefulWidget {
@@ -46,7 +47,7 @@ class _StockTakingPageState extends State<StockTakingPage> {
     try {
       final part = RegExp(r'^\d{7}$').hasMatch(raw)
           ? await widget.apiService.findPartByIPN(raw)
-          : (await widget.apiService.searchByName(raw)).firstOrNull;
+          : (await widget.apiService.searchParts(raw)).firstOrNull;
 
       if (!mounted) return;
 
@@ -75,8 +76,8 @@ class _StockTakingPageState extends State<StockTakingPage> {
         _scanned.insert(0, _StockEntry(
           part: part,
           lot: lot,
-          originalAmount: lot.amount.toInt(),
-          countedAmount: lot.amount.toInt(),
+          originalAmount: lot.amount,
+          countedAmount: lot.amount,
         ));
       });
     } catch (e) {
@@ -98,7 +99,7 @@ class _StockTakingPageState extends State<StockTakingPage> {
           children: part.partLots
               .map((l) => ListTile(
                     title: Text(l.locationName),
-                    subtitle: Text(AppLocalizations.of(ctx)!.stockAmount(l.amount.toInt())),
+                    subtitle: Text(AppLocalizations.of(ctx)!.stockAmount(formatAmount(l.amount))),
                     onTap: () => Navigator.pop(ctx, l),
                   ))
               .toList(),
@@ -109,7 +110,8 @@ class _StockTakingPageState extends State<StockTakingPage> {
 
   Future<void> _saveAll() async {
     final l10n = AppLocalizations.of(context)!;
-    final toSave = _scanned.where((e) => e.hasDiscrepancy).toList();
+    // Every counted lot is saved: matching ones only get last_stocktake_at.
+    final toSave = List<_StockEntry>.from(_scanned);
     if (toSave.isEmpty) {
       _showMsg(l10n.noDiscrepancies);
       return;
@@ -134,8 +136,8 @@ class _StockTakingPageState extends State<StockTakingPage> {
       try {
         await widget.apiService.patchPartLot(
           e.lot.id,
-          e.countedAmount.toDouble(),
-          comment: 'Stock taking',
+          e.countedAmount,
+          stocktake: true,
         );
         ok++;
       } catch (_) {
@@ -143,7 +145,10 @@ class _StockTakingPageState extends State<StockTakingPage> {
       }
     }
     if (mounted) {
-      setState(() => _saving = false);
+      setState(() {
+        _saving = false;
+        if (fail == 0) _scanned.clear();
+      });
       _showMsg(l10n.savedWithErrors(ok, fail), isError: fail > 0);
     }
   }
@@ -216,7 +221,7 @@ class _StockTakingPageState extends State<StockTakingPage> {
                               children: [
                                 Text(e.part.name,
                                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                                Text('${e.lot.locationName} • PartDB: ${e.originalAmount}',
+                                Text('${e.lot.locationName} • PartDB: ${formatAmount(e.originalAmount)}',
                                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
                               ],
                             ),
@@ -224,13 +229,13 @@ class _StockTakingPageState extends State<StockTakingPage> {
                           IconButton(
                             icon: const Icon(Icons.remove_circle_outline),
                             onPressed: () {
-                              if (e.countedAmount > 0) setState(() => e.countedAmount--);
+                              setState(() => e.countedAmount = e.countedAmount >= 1 ? e.countedAmount - 1 : 0);
                             },
                           ),
                           SizedBox(
                             width: 48,
                             child: Text(
-                              '${e.countedAmount}',
+                              formatAmount(e.countedAmount),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 20,
@@ -243,7 +248,7 @@ class _StockTakingPageState extends State<StockTakingPage> {
                           ),
                           IconButton(
                             icon: const Icon(Icons.add_circle_outline),
-                            onPressed: () => setState(() => e.countedAmount++),
+                            onPressed: () => setState(() => e.countedAmount += 1),
                           ),
                           IconButton(
                             icon: const Icon(Icons.delete_outline, color: Colors.red),

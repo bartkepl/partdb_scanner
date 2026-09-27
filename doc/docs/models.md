@@ -24,8 +24,9 @@ class Part {
   List<PartParameter> parameters;
 
   // Computed fields
-  int get totalStock;        // sum of amount across all partLots
-  bool get isLowStock;       // totalStock < minAmount && minAmount > 0
+  double get totalStock;     // sum of amount across lots with a known amount
+  bool get hasUnknownStock;  // any lot has instock_unknown
+  bool get isLowStock;       // minAmount > 0 && !hasUnknownStock && totalStock < minAmount
 }
 ```
 
@@ -43,8 +44,12 @@ class Part {
 | `tags` | `String` | Comma-separated tags |
 | `partLots` | `List<PartLot>` | Locations with quantities |
 | `parameters` | `List<PartParameter>` | Technical parameters |
-| `totalStock` | `int` | Computed: sum of quantities across all `partLots` |
-| `isLowStock` | `bool` | Computed: `minAmount > 0 && totalStock < minAmount` |
+| `totalStock` | `double` | Computed: sum of quantities across `partLots` (lots with `instock_unknown` excluded) |
+| `hasUnknownStock` | `bool` | Computed: at least one lot has an unknown amount |
+| `isLowStock` | `bool` | Computed: `minAmount > 0 && !hasUnknownStock && totalStock < minAmount` |
+
+!!! note
+    `minAmount` is read from the API field `minamount`. Amounts are floats and are never rounded; the UI formats them with `formatAmount()` (`12`, `2.5`).
 
 ---
 
@@ -56,7 +61,11 @@ Represents a storage lot – a quantity at a specific location.
 class PartLot {
   final int id;
   final String locationName;
-  final double amount;
+  final String locationIri;
+  final String description;
+  String comment;
+  final bool instockUnknown;
+  double amount;
 }
 ```
 
@@ -65,6 +74,9 @@ class PartLot {
 | `id` | `int` | Lot identifier in Part-DB |
 | `locationName` | `String` | Location name (drawer, shelf…) |
 | `amount` | `double` | Quantity at this location |
+| `description` | `String` | Lot description (never modified by the app) |
+| `comment` | `String` | Lot comment; stock notes are prepended here as dated lines |
+| `instockUnknown` | `bool` | The amount at this location is unknown |
 
 ---
 
@@ -76,8 +88,10 @@ A single technical parameter of a part.
 class PartParameter {
   final int id;
   final String name;
-  final String value;
+  String value;               // display value
   final String unit;
+  final String? editableField; // 'value_text', 'value_typical' or null (range)
+  final String editableValue;  // raw value of editableField
 }
 ```
 
@@ -87,9 +101,10 @@ class PartParameter {
 | `name` | `String` | Parameter name (e.g. "Value", "Package") |
 | `value` | `String` | Text value (parsed from several possible API fields) |
 | `unit` | `String` | Unit (e.g. "Ω", "F", "V") |
+| `editableField` | `String?` | API field the app writes back to; `null` for min/max ranges (read-only) |
 
 !!! note "Value parsing"
-    The Part-DB API may return the parameter value in the `value`, `value_text` or `formatted` field. The app checks each of these fields in turn.
+    The display value comes from `formatted`, then `value_text`, then `value_typical`, then `value_min … value_max`. The collection endpoint returns parameter names only; values come from `GET /api/parts/{id}`.
 
 ---
 

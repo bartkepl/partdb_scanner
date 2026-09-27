@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../l10n/app_localizations.dart';
 import '../services/api_service.dart';
+import '../services/oauth_service.dart';
 import 'barcode_scan_page.dart';
 
 class ConfigPage extends StatefulWidget {
@@ -31,6 +33,10 @@ class _ConfigPageState extends State<ConfigPage> {
   bool _sunmiEnabled = true;
   bool _niimbotEnabled = true;
   String _selectedLocale = 'en';
+  String _authMethod = 'token';
+  bool _oauthLoading = false;
+  String _oauthStatus = '';
+  final _oauthService = OAuthService();
 
   @override
   void initState() {
@@ -43,6 +49,7 @@ class _ConfigPageState extends State<ConfigPage> {
     _sunmiEnabled = widget.apiService.sunmiEnabled;
     _niimbotEnabled = widget.apiService.niimbotEnabled;
     _selectedLocale = widget.apiService.locale;
+    _authMethod = widget.apiService.authMethod;
   }
 
   Future<void> _loadAppVersion() async {
@@ -97,6 +104,124 @@ class _ConfigPageState extends State<ConfigPage> {
     }
   }
 
+  Future<void> _loginWithOAuth() async {
+    final l10n = AppLocalizations.of(context)!;
+    final url = _urlController.text.trim();
+    if (url.isEmpty) {
+      setState(() => _oauthStatus = l10n.configOAuthNeedsUrl);
+      return;
+    }
+
+    setState(() {
+      _oauthLoading = true;
+      _oauthStatus = '';
+    });
+
+    try {
+      await widget.apiService.saveServerUrl(url);
+
+      String? clientId = widget.apiService.oauthClientId.isNotEmpty
+          ? widget.apiService.oauthClientId
+          : await _oauthService.registerClient(url);
+
+      if (clientId == null || clientId.isEmpty) {
+        if (!mounted) return;
+        clientId = await _promptForClientId();
+        if (clientId == null || clientId.isEmpty) {
+          setState(() => _oauthLoading = false);
+          return;
+        }
+      }
+
+      final result = await _oauthService.authorizeAndExchange(url, clientId);
+      await widget.apiService.saveOAuthSession(
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        expiry: result.expiresAt,
+        clientId: clientId,
+      );
+
+      try {
+        final info = await widget.apiService.getCurrentTokenInfo();
+        if (!mounted) return;
+        setState(() {
+          _oauthStatus = l10n.configOAuthLoggedInAs(info['user']?.toString() ?? 'unknown');
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _oauthStatus = l10n.configOAuthLoggedInButFailed(e.toString());
+        });
+      }
+    } on OAuthCancelledException {
+      if (mounted) setState(() => _oauthStatus = l10n.configOAuthCancelled);
+    } catch (e) {
+      if (mounted) setState(() => _oauthStatus = l10n.configOAuthFailed(e.toString()));
+    } finally {
+      if (mounted) setState(() => _oauthLoading = false);
+    }
+  }
+
+  Future<void> _logoutOAuth() async {
+    await widget.apiService.clearAuth();
+    if (mounted) setState(() => _oauthStatus = '');
+  }
+
+  Future<String?> _promptForClientId() async {
+    final l10n = AppLocalizations.of(context)!;
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.configOAuthClientIdTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.configOAuthClientIdExplanation),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    OAuthService.redirectUri,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy, size: 18),
+                  tooltip: l10n.configOAuthRedirectUriLabel,
+                  onPressed: () {
+                    Clipboard.setData(const ClipboardData(text: OAuthService.redirectUri));
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      SnackBar(content: Text(l10n.configOAuthRedirectUriCopied)),
+                    );
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              decoration: InputDecoration(labelText: l10n.configOAuthClientIdLabel),
+              autofocus: true,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(l10n.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(l10n.configOAuthClientIdContinue),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -112,43 +237,94 @@ class _ConfigPageState extends State<ConfigPage> {
                 labelText: l10n.configBaseUrlHint,
               ),
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _tokenController,
-                    obscureText: _tokenHidden,
-                    decoration: InputDecoration(
-                      labelText: 'API Token',
-                      suffixIcon: IconButton(
-                        icon: Icon(_tokenHidden ? Icons.visibility : Icons.visibility_off),
-                        onPressed: () => setState(() {
-                          _tokenHidden = !_tokenHidden;
-                        }),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                l10n.configAuthMethod,
+                style: const TextStyle(fontSize: 16),
+              ),
+            ),
+            const SizedBox(height: 4),
+            SegmentedButton<String>(
+              segments: [
+                ButtonSegment(value: 'token', label: Text(l10n.configAuthMethodToken)),
+                ButtonSegment(value: 'oauth', label: Text(l10n.configAuthMethodOAuth)),
+              ],
+              selected: {_authMethod},
+              onSelectionChanged: (selection) {
+                setState(() {
+                  _authMethod = selection.first;
+                  _status = '';
+                  _oauthStatus = '';
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            if (_authMethod == 'token') ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _tokenController,
+                      obscureText: _tokenHidden,
+                      decoration: InputDecoration(
+                        labelText: 'API Token',
+                        suffixIcon: IconButton(
+                          icon: Icon(_tokenHidden ? Icons.visibility : Icons.visibility_off),
+                          onPressed: () => setState(() {
+                            _tokenHidden = !_tokenHidden;
+                          }),
+                        ),
                       ),
                     ),
                   ),
+                  IconButton(
+                    icon: const Icon(Icons.qr_code_scanner),
+                    tooltip: l10n.configScanToken,
+                    onPressed: _scanToken,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: _loading ? null : _save,
+                child: _loading
+                    ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+                    : Text(l10n.configSaveAndVerify),
+              ),
+              const SizedBox(height: 12),
+              Text(_status),
+            ] else ...[
+              Text(
+                l10n.configOAuthExplanation,
+                style: TextStyle(fontSize: 13, color: Colors.grey[500]),
+              ),
+              const SizedBox(height: 12),
+              if (widget.apiService.authMethod == 'oauth' && widget.apiService.token.isNotEmpty)
+                ElevatedButton.icon(
+                  onPressed: _oauthLoading ? null : _logoutOAuth,
+                  icon: const Icon(Icons.logout),
+                  label: Text(l10n.configOAuthLogout),
+                )
+              else
+                ElevatedButton(
+                  onPressed: _oauthLoading ? null : _loginWithOAuth,
+                  child: _oauthLoading
+                      ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                      : Text(l10n.configOAuthLogin),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.qr_code_scanner),
-                  tooltip: l10n.configScanToken,
-                  onPressed: _scanToken,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: _loading ? null : _save,
-              child: _loading
-                  ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-                  : Text(l10n.configSaveAndVerify),
-            ),
-            const SizedBox(height: 12),
-            Text(_status),
+              const SizedBox(height: 12),
+              Text(_oauthStatus),
+            ],
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

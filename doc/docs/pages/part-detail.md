@@ -36,7 +36,8 @@ The **Locations** section shows all lots (PartLot) with their quantities and loc
 ```
 
 - The `✓` button sends a `PATCH /api/part_lots/{id}` request with the new quantity and an optional comment.
-- The comment is saved in the lot's `description` field.
+- The comment is prepended as a dated line to the lot's `comment` field; the lot's `description` is left untouched.
+- Fractional quantities (e.g. `2.5` m) are supported; both `.` and `,` are accepted as the decimal separator.
 - The total stock is shown in the header: `Stock: 17 pcs`.
 
 !!! info "Low stock"
@@ -57,7 +58,7 @@ Display order (decreasing priority):
 5. Manufacturer
 6. The rest – alphabetically
 
-Tapping a parameter value opens an inline edit field. After confirming, `PATCH /api/part_parameters/{id}` is sent.
+Tapping a parameter value opens an inline edit field. After confirming, `PATCH /api/parameters/{id}` is sent with `value_text` (text parameters) or `value_typical` (single numeric values). Range parameters (min/max) are read-only and must be edited in Part-DB.
 
 ---
 

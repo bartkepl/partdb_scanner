@@ -77,7 +77,7 @@ Widoczna przy pozycjach listy dla części z **dokładnie jedną lokalizacją** 
 
 - **`−` / `+`** – zmiana o 1 w dół / górę
 - **Pole ilości** – bezpośrednie wpisanie liczby
-- **`💬`** – opcjonalny komentarz (zapisywany w polu `description` partii)
+- **`💬`** – opcjonalny komentarz (dopisywany jako datowana linia na początku pola `comment` partii)
 - **`✓`** – zatwierdzenie i wysłanie PATCH do serwera
 
 Dla części z wieloma lokalizacjami zamiast szybkiej korekty widoczny jest przycisk przechodzący do pełnych szczegółów.

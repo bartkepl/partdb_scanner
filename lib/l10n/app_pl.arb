@@ -48,6 +48,25 @@
   "configAppVersion": "Wersja aplikacji v{version}",
   "configLanguage": "Język",
 
+  "configAuthMethod": "Metoda logowania",
+  "configAuthMethodToken": "Token API",
+  "configAuthMethodOAuth": "OAuth",
+  "configOAuthLogin": "Zaloguj przez OAuth",
+  "configOAuthLoggingIn": "Logowanie...",
+  "configOAuthLoggedInAs": "✅ Zalogowano przez OAuth (user: {user})",
+  "configOAuthLoggedInButFailed": "⚠️ Zalogowano przez OAuth, ale weryfikacja nie powiodła się: {error}",
+  "configOAuthLogout": "Wyloguj",
+  "configOAuthCancelled": "Anulowano logowanie OAuth",
+  "configOAuthFailed": "Błąd logowania OAuth: {error}",
+  "configOAuthNeedsUrl": "Najpierw podaj Base URL",
+  "configOAuthExplanation": "Zaloguj się kontem Part-DB zamiast wklejać token API. Wymaga Part-DB 2.15 lub nowszego z włączonym serwerem OAuth.",
+  "configOAuthClientIdTitle": "Wymagany Client ID OAuth",
+  "configOAuthClientIdExplanation": "Automatyczna rejestracja jest wyłączona na tym serwerze. Poproś administratora Part-DB o utworzenie klienta OAuth w Narzędzia → OAuth Clients, używając poniższego redirect URI, a następnie wklej otrzymany Client ID.",
+  "configOAuthRedirectUriLabel": "Redirect URI",
+  "configOAuthRedirectUriCopied": "Skopiowano redirect URI",
+  "configOAuthClientIdLabel": "Client ID",
+  "configOAuthClientIdContinue": "Dalej",
+
   "searchTitle": "Wyszukaj część",
   "searchHint": "Wpisz fragment IPN, nazwy, parametru...",
   "searching": "🔎 Szukam...",
@@ -175,5 +194,9 @@
 
   "scanTitle": "Skanuj kod",
   "selectCodeType": "Wybierz typ kodu",
-  "scanMode": "Tryb: {mode}"
+  "scanMode": "Tryb: {mode}",
+
+  "invalidAmount": "Nieprawidłowa ilość",
+  "paramRangeReadOnly": "Zakres wartości — edytuj w Part-DB",
+  "indexingParameters": "Indeksowanie wartości parametrów {done}/{total}…"
 }

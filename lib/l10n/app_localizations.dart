@@ -356,6 +356,114 @@ abstract class AppLocalizations {
   /// **'Language'**
   String get configLanguage;
 
+  /// No description provided for @configAuthMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Login method'**
+  String get configAuthMethod;
+
+  /// No description provided for @configAuthMethodToken.
+  ///
+  /// In en, this message translates to:
+  /// **'API Token'**
+  String get configAuthMethodToken;
+
+  /// No description provided for @configAuthMethodOAuth.
+  ///
+  /// In en, this message translates to:
+  /// **'OAuth'**
+  String get configAuthMethodOAuth;
+
+  /// No description provided for @configOAuthLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Log in via OAuth'**
+  String get configOAuthLogin;
+
+  /// No description provided for @configOAuthLoggingIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Logging in...'**
+  String get configOAuthLoggingIn;
+
+  /// No description provided for @configOAuthLoggedInAs.
+  ///
+  /// In en, this message translates to:
+  /// **'✅ Logged in via OAuth (user: {user})'**
+  String configOAuthLoggedInAs(String user);
+
+  /// No description provided for @configOAuthLoggedInButFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'⚠️ Logged in via OAuth, but verification failed: {error}'**
+  String configOAuthLoggedInButFailed(String error);
+
+  /// No description provided for @configOAuthLogout.
+  ///
+  /// In en, this message translates to:
+  /// **'Log out'**
+  String get configOAuthLogout;
+
+  /// No description provided for @configOAuthCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'OAuth login cancelled'**
+  String get configOAuthCancelled;
+
+  /// No description provided for @configOAuthFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'OAuth login error: {error}'**
+  String configOAuthFailed(String error);
+
+  /// No description provided for @configOAuthNeedsUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the Base URL first'**
+  String get configOAuthNeedsUrl;
+
+  /// No description provided for @configOAuthExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Log in with your Part-DB account instead of pasting an API token. Requires Part-DB 2.15 or newer with the OAuth server enabled.'**
+  String get configOAuthExplanation;
+
+  /// No description provided for @configOAuthClientIdTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'OAuth Client ID needed'**
+  String get configOAuthClientIdTitle;
+
+  /// No description provided for @configOAuthClientIdExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic registration is disabled on this server. Ask your Part-DB admin to create an OAuth client under Tools → OAuth Clients using the redirect URI below, then paste the Client ID they give you.'**
+  String get configOAuthClientIdExplanation;
+
+  /// No description provided for @configOAuthRedirectUriLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Redirect URI'**
+  String get configOAuthRedirectUriLabel;
+
+  /// No description provided for @configOAuthRedirectUriCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Redirect URI copied'**
+  String get configOAuthRedirectUriCopied;
+
+  /// No description provided for @configOAuthClientIdLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Client ID'**
+  String get configOAuthClientIdLabel;
+
+  /// No description provided for @configOAuthClientIdContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get configOAuthClientIdContinue;
+
   /// No description provided for @searchTitle.
   ///
   /// In en, this message translates to:
@@ -486,7 +594,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'✅ {name}: {qty} pcs.'**
-  String savedQty(String name, int qty);
+  String savedQty(String name, String qty);
 
   /// No description provided for @errorGeneric.
   ///
@@ -546,7 +654,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Saved: {location} = {qty}'**
-  String savedLot(String location, int qty);
+  String savedLot(String location, String qty);
 
   /// No description provided for @printSunmi.
   ///
@@ -834,7 +942,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Stock: {amount}'**
-  String stockAmount(int amount);
+  String stockAmount(String amount);
 
   /// No description provided for @reviewTitle.
   ///
@@ -1081,6 +1189,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mode: {mode}'**
   String scanMode(String mode);
+
+  /// No description provided for @invalidAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid amount'**
+  String get invalidAmount;
+
+  /// No description provided for @paramRangeReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Range value — edit in Part-DB'**
+  String get paramRangeReadOnly;
+
+  /// No description provided for @indexingParameters.
+  ///
+  /// In en, this message translates to:
+  /// **'Indexing parameter values {done}/{total}…'**
+  String indexingParameters(int done, int total);
 }
 
 class _AppLocalizationsDelegate

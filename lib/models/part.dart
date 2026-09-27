@@ -1,7 +1,18 @@
+double _toDouble(dynamic v) =>
+    v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0.0;
+
+double? _toNullableDouble(dynamic v) =>
+    v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '');
+
+int _toInt(dynamic v) => v is int ? v : int.tryParse(v?.toString() ?? '') ?? 0;
+
 class PartLot {
   final int id;
   final String locationName;
   final String locationIri;
+  final String description;
+  String comment;
+  final bool instockUnknown;
   double amount;
 
   PartLot({
@@ -9,24 +20,29 @@ class PartLot {
     required this.locationName,
     required this.locationIri,
     required this.amount,
+    this.description = '',
+    this.comment = '',
+    this.instockUnknown = false,
   });
 
   factory PartLot.fromJson(Map<String, dynamic> json) {
     final loc = json['storage_location'];
     final locMap = loc is Map ? loc : <String, dynamic>{};
-    final locId = locMap['id'];
-    final locIdInt = locId is int ? locId : int.tryParse(locId?.toString() ?? '') ?? 0;
+    int locIdInt = _toInt(locMap['id']);
+    if (locIdInt == 0 && loc is String) {
+      // IRI string like /api/storage_locations/5
+      locIdInt = int.tryParse(RegExp(r'/(\d+)$').firstMatch(loc)?.group(1) ?? '') ?? 0;
+    }
     return PartLot(
-      id: json['id'] ?? 0,
-      locationName: locMap['name']?.toString() ?? 'Brak',
+      id: _toInt(json['id']),
+      locationName: locMap['name']?.toString() ?? '—',
       locationIri: locIdInt != 0 ? '/api/storage_locations/$locIdInt' : '',
-      amount: (json['amount'] is num)
-          ? (json['amount'] as num).toDouble()
-          : double.tryParse(json['amount']?.toString() ?? '0') ?? 0.0,
+      amount: _toDouble(json['amount']),
+      description: json['description']?.toString() ?? '',
+      comment: json['comment']?.toString() ?? '',
+      instockUnknown: json['instock_unknown'] == true,
     );
   }
-
-  Map<String, dynamic> toPatchJson() => {'amount': amount};
 }
 
 class PartParameter {
@@ -35,29 +51,52 @@ class PartParameter {
   String value;
   final String unit;
 
+  /// API field the app can write back to ('value_text' or 'value_typical'),
+  /// or null when the parameter is a min/max range that can only be edited
+  /// in the Part-DB web UI.
+  final String? editableField;
+
+  /// Raw value of [editableField], suitable for an edit field.
+  final String editableValue;
+
   PartParameter({
     required this.id,
     required this.name,
     required this.value,
     required this.unit,
+    this.editableField,
+    this.editableValue = '',
   });
 
   factory PartParameter.fromJson(Map<String, dynamic> json) {
-    // Obsługa różnych możliwych pól w API Part-DB
-    String value = '';
+    final text = json['value_text']?.toString() ?? '';
+    final typical = _toNullableDouble(json['value_typical']);
+    final min = _toNullableDouble(json['value_min']);
+    final max = _toNullableDouble(json['value_max']);
+    final formatted = json['formatted']?.toString() ?? '';
 
-    if (json['value'] != null && json['value'].toString().isNotEmpty) {
-      value = json['value'].toString();
-    } else if (json['value_text'] != null && json['value_text'].toString().isNotEmpty) {
-      value = json['value_text'].toString();
-    } else if (json['formatted'] != null && json['formatted'].toString().isNotEmpty) {
-      value = json['formatted'].toString();
-    } else if (json['value_typical'] != null) {
-      value = json['value_typical'].toString();
-    } else if (json['value_min'] != null || json['value_max'] != null) {
-      final min = json['value_min']?.toString() ?? '';
-      final max = json['value_max']?.toString() ?? '';
-      value = '$min ... $max'.trim();
+    String value;
+    if (formatted.isNotEmpty) {
+      value = formatted;
+    } else if (text.isNotEmpty) {
+      value = text;
+    } else if (typical != null) {
+      value = _num(typical);
+    } else if (min != null || max != null) {
+      value = '${min != null ? _num(min) : ''} ... ${max != null ? _num(max) : ''}'.trim();
+    } else {
+      value = '';
+    }
+
+    final hasNumbers = typical != null || min != null || max != null;
+    String? editableField;
+    String editableValue = '';
+    if (!hasNumbers) {
+      editableField = 'value_text';
+      editableValue = text;
+    } else if (text.isEmpty && min == null && max == null) {
+      editableField = 'value_typical';
+      editableValue = _num(typical!);
     }
 
     final unit = json['unit'] is Map
@@ -65,19 +104,17 @@ class PartParameter {
         : json['unit']?.toString() ?? '';
 
     return PartParameter(
-      id: json['id'] ?? 0,
+      id: _toInt(json['id']),
       name: json['name']?.toString() ?? '',
       value: value,
       unit: unit,
+      editableField: editableField,
+      editableValue: editableValue,
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'value': value,
-    'unit': unit,
-  };
+  static String _num(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 }
 
 class Part {
@@ -92,6 +129,7 @@ class Part {
   int categoryId;
   String manufacturer;
   final String tags;
+  final String lastModified;
   final List<PartLot> partLots;
   final List<PartParameter> parameters;
   final bool needsReview;
@@ -108,33 +146,35 @@ class Part {
     this.categoryId = 0,
     this.manufacturer = '',
     this.tags = '',
+    this.lastModified = '',
     required this.partLots,
     required this.parameters,
     this.needsReview = false,
   });
 
-  int get totalStock => partLots.isEmpty
-      ? 0
-      : partLots.map((l) => l.amount.toInt()).reduce((a, b) => a + b);
+  double get totalStock => partLots
+      .where((l) => !l.instockUnknown)
+      .fold(0.0, (sum, l) => sum + l.amount);
 
-  bool get isLowStock => minAmount > 0 && totalStock < minAmount;
+  /// True if any lot has an unknown amount — the total is then not reliable.
+  bool get hasUnknownStock => partLots.any((l) => l.instockUnknown);
+
+  bool get isLowStock => minAmount > 0 && !hasUnknownStock && totalStock < minAmount;
 
   factory Part.fromJson(Map<String, dynamic> json) {
-    final id = (json['id'] is int)
-        ? json['id']
-        : int.tryParse(json['id']?.toString() ?? '0') ?? 0;
+    final id = _toInt(json['id']);
 
     final name = json['name']?.toString() ?? '';
-    final partNumber =
-        json['partNumber']?.toString() ?? json['ipn']?.toString() ?? '';
+    final partNumber = json['ipn']?.toString() ?? '';
 
-    final unit = json['unit'] is Map
-        ? (json['unit']['name']?.toString() ?? '')
-        : json['unit']?.toString() ?? '';
+    final unit = json['partUnit'] is Map
+        ? (json['partUnit']['name']?.toString() ?? '')
+        : json['unit'] is Map
+            ? (json['unit']['name']?.toString() ?? '')
+            : '';
 
-    final minAmount = (json['minAmount'] is num)
-        ? (json['minAmount'] as num).toDouble()
-        : double.tryParse(json['minAmount']?.toString() ?? '0') ?? 0.0;
+    // Part-DB serializes this field as "minamount".
+    final minAmount = _toDouble(json['minamount'] ?? json['minAmount']);
 
     final description = json['description']?.toString() ?? '';
     final comment = json['comment']?.toString() ?? '';
@@ -144,8 +184,7 @@ class Part {
     int categoryId = 0;
     if (json['category'] is Map) {
       category = json['category']['name']?.toString() ?? '';
-      final rawId = json['category']['id'];
-      categoryId = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '0') ?? 0;
+      categoryId = _toInt(json['category']['id']);
     } else if (json['category'] is String) {
       final s = json['category'] as String;
       // IRI string like /api/categories/42 — extract id from end
@@ -163,18 +202,12 @@ class Part {
     } else if (json['manufacturer'] is String) {
       final s = json['manufacturer'] as String;
       if (!s.startsWith('/api/') && !s.startsWith('http')) manufacturer = s;
-    } else if (json['manufacturers'] is List && (json['manufacturers'] as List).isNotEmpty) {
-      final m = (json['manufacturers'] as List).first;
-      if (m is Map) {
-        final mfr = m['manufacturer'];
-        if (mfr is Map) manufacturer = mfr['name']?.toString() ?? '';
-      }
     }
 
     final List<PartLot> lots = [];
     if (json['partLots'] is List) {
       for (final lot in json['partLots']) {
-        lots.add(PartLot.fromJson(lot));
+        if (lot is Map) lots.add(PartLot.fromJson(Map<String, dynamic>.from(lot)));
       }
     }
 
@@ -200,6 +233,7 @@ class Part {
       categoryId: categoryId,
       manufacturer: manufacturer,
       tags: tags,
+      lastModified: json['lastModified']?.toString() ?? '',
       partLots: lots,
       parameters: params,
       needsReview: json['needs_review'] as bool? ?? false,
@@ -217,11 +251,8 @@ class StorageLocation {
   StorageLocation({required this.id, required this.name, required this.fullPath});
 
   factory StorageLocation.fromJson(Map<String, dynamic> json) {
-    final id = json['id'] is int
-        ? json['id'] as int
-        : int.tryParse(json['id']?.toString() ?? '0') ?? 0;
     return StorageLocation(
-      id: id,
+      id: _toInt(json['id']),
       name: json['name']?.toString() ?? '',
       fullPath: json['full_path']?.toString() ?? json['name']?.toString() ?? '',
     );

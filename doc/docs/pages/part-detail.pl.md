@@ -36,7 +36,8 @@ Sekcja **Lokalizacje** pokazuje wszystkie partie (PartLot) z ich ilościami i na
 ```
 
 - Przycisk `✓` wysyła żądanie `PATCH /api/part_lots/{id}` z nową ilością i opcjonalnym komentarzem.
-- Komentarz zapisywany jest w polu `description` partii magazynowej.
+- Komentarz dopisywany jest jako datowana linia na początku pola `comment` partii; pole `description` partii pozostaje nietknięte.
+- Obsługiwane są ilości ułamkowe (np. `2.5` m); separatorem dziesiętnym może być `.` lub `,`.
 - Całkowity stan wyświetlany jest w nagłówku: `Stan: 17 szt`.
 
 !!! info "Niski stan"
@@ -57,7 +58,7 @@ Kolejność wyświetlania (priorytet malejący):
 5. Producent
 6. Pozostałe – alfabetycznie
 
-Kliknięcie wartości parametru otwiera inline pole edycji. Po zatwierdzeniu wysyłane jest `PATCH /api/part_parameters/{id}`.
+Kliknięcie wartości parametru otwiera inline pole edycji. Po zatwierdzeniu wysyłane jest `PATCH /api/parameters/{id}` z polem `value_text` (parametry tekstowe) lub `value_typical` (pojedyncze wartości liczbowe). Parametry-zakresy (min/max) są tylko do odczytu i edytuje się je w Part-DB.
 
 ---
 

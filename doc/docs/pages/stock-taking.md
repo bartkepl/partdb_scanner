@@ -41,7 +41,7 @@ Items where `counted ≠ database` are marked with a ⚠ icon and color highligh
 
 ### 4. Saving
 
-The **Save all corrections** button sends `PATCH /api/part_lots/{id}` for each modified item.
+The **Save all corrections** button sends `PATCH /api/part_lots/{id}` for **every counted item**: the counted `amount` plus `last_stocktake_at`, so lots whose count matched are also marked as checked in Part-DB. No comment is written. After a fully successful save the list is cleared.
 
 ---
 

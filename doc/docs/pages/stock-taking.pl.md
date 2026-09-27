@@ -41,7 +41,7 @@ Pozycje, gdzie `zliczone ≠ baza`, oznaczone są ikoną ⚠ i wyróżnieniem ko
 
 ### 4. Zapis
 
-Przycisk **Zapisz wszystkie korekty** wysyła `PATCH /api/part_lots/{id}` dla każdej zmodyfikowanej pozycji.
+Przycisk **Zapisz wszystkie korekty** wysyła `PATCH /api/part_lots/{id}` dla **każdej policzonej pozycji**: policzoną ilość `amount` oraz `last_stocktake_at`, więc partie ze zgodnym stanem też są oznaczane w Part-DB jako sprawdzone. Komentarz nie jest zapisywany. Po zapisie bez błędów lista jest czyszczona.
 
 ---
 

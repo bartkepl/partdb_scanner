@@ -1,9 +1,10 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import '../models/amount.dart';
 import '../models/label_config.dart';
 import '../models/part.dart';
 import '../services/api_service.dart';
+import '../services/ipn_generator.dart';
 import '../services/niimbot_service.dart';
 
 enum LabelTypeChoice { drawer, spool }
@@ -70,7 +71,7 @@ class _ReviewPageState extends State<ReviewPage> {
 
       for (final p in parts) {
         _ipnControllers[p.id] = TextEditingController(text: p.partNumber);
-        final stock = p.totalStock > 0 ? p.totalStock.toString() : '1';
+        final stock = p.totalStock > 0 ? formatAmount(p.totalStock) : '1';
         _amountControllers[p.id] = TextEditingController(text: stock);
 
         StorageLocation? preselected;
@@ -91,7 +92,7 @@ class _ReviewPageState extends State<ReviewPage> {
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -116,7 +117,7 @@ class _ReviewPageState extends State<ReviewPage> {
     try {
       final all = await _api.fetchAllParts();
       final existingIpns = all.map((p) => p.partNumber.trim()).toSet();
-      final generated = _buildIpns(targets, existingIpns);
+      final generated = IpnGenerator.generate(targets.map((p) => p.id), existingIpns);
       for (final entry in generated.entries) {
         _ipnControllers[entry.key]?.text = entry.value;
       }
@@ -127,25 +128,8 @@ class _ReviewPageState extends State<ReviewPage> {
       if (!mounted) return;
       _showSnack(AppLocalizations.of(context)!.generateIpnError(e.toString()), isError: true);
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
-  }
-
-  Map<int, String> _buildIpns(List<Part> targets, Set<String> existing) {
-    final rng = Random();
-    final usedNow = <String>{};
-    final result = <int, String>{};
-    for (final p in targets) {
-      String ipn;
-      int attempts = 0;
-      do {
-        ipn = (rng.nextInt(9000000) + 1000000).toString();
-        attempts++;
-      } while ((existing.contains(ipn) || usedNow.contains(ipn)) && attempts < 100);
-      usedNow.add(ipn);
-      result[p.id] = ipn;
-    }
-    return result;
   }
 
   Future<void> _assignLocation() async {
@@ -202,7 +186,7 @@ class _ReviewPageState extends State<ReviewPage> {
       try {
         final ipn = _ipnControllers[part.id]!.text.trim();
         final location = _locationDraft[part.id]!;
-        final amount = double.tryParse(_amountControllers[part.id]?.text ?? '1') ?? 1.0;
+        final amount = parseAmount(_amountControllers[part.id]?.text ?? '1') ?? 1.0;
         final locationIri = '/api/storage_locations/${location.id}';
 
         if (ipn != part.partNumber) {

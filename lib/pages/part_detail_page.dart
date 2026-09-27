@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../l10n/app_localizations.dart';
+import '../models/amount.dart';
 import '../models/part.dart';
 import '../services/api_service.dart';
 import '../services/history_service.dart';
@@ -29,7 +30,7 @@ class _PartDetailPageState extends State<PartDetailPage> {
     super.initState();
     _part = widget.part;
     _initControllers();
-    _loadParameters();
+    _loadFullPart();
     HistoryService.add(HistoryEntry(
       id: _part.id,
       name: _part.name,
@@ -46,7 +47,7 @@ class _PartDetailPageState extends State<PartDetailPage> {
     for (final lot in _part.partLots) {
       _controllers.putIfAbsent(
         lot.id,
-        () => TextEditingController(text: lot.amount.toInt().toString()),
+        () => TextEditingController(text: formatAmount(lot.amount)),
       );
       _commentControllers.putIfAbsent(lot.id, () => TextEditingController());
     }
@@ -58,11 +59,22 @@ class _PartDetailPageState extends State<PartDetailPage> {
       _paramControllers.remove(id)!.dispose();
     });
     for (final param in params) {
-      _paramControllers.putIfAbsent(
-        param.id,
-        () => TextEditingController(text: param.value),
-      );
+      final text = param.editableField != null ? param.editableValue : param.value;
+      final ctrl = _paramControllers.putIfAbsent(param.id, () => TextEditingController());
+      ctrl.text = _normalizePackage(param.name, text);
     }
+  }
+
+  /// Imperial chip sizes are often entered without the leading zero
+  /// ("603" → "0603"). Only a bare 3-digit value is touched, so e.g.
+  /// "SOT-223" stays intact.
+  String _normalizePackage(String name, String value) {
+    final n = name.toLowerCase();
+    if ((n.contains('obudowa') || n.contains('case') || n.contains('package')) &&
+        RegExp(r'^\d{3}$').hasMatch(value.trim())) {
+      return value.trim().padLeft(4, '0');
+    }
+    return value;
   }
 
   @override
@@ -129,16 +141,8 @@ class _PartDetailPageState extends State<PartDetailPage> {
   Future<void> _refreshData() async {
     final l10n = AppLocalizations.of(context)!;
     setState(() => _refreshing = true);
-
     try {
-      final refreshed =
-      await widget.apiService.findPartByIPN(_part.partNumber);
-      setState(() {
-        _part = refreshed;
-        _initControllers();
-      });
-
-      await _loadParameters();
+      await _loadFullPart(throwOnError: true);
       if (!mounted) return;
       _showToast(l10n.dataRefreshed);
     } catch (e) {
@@ -149,51 +153,58 @@ class _PartDetailPageState extends State<PartDetailPage> {
     }
   }
 
-  Future<void> _loadParameters() async {
+  /// Loads the full part (the list view lacks parameter values).
+  /// Looked up by id, so parts without an IPN work too.
+  Future<void> _loadFullPart({bool throwOnError = false}) async {
     try {
-      final details = await widget.apiService.fetchPartParameters(_part.id);
+      final full = await widget.apiService.fetchPartById(_part.id);
+      if (!mounted) return;
       setState(() {
-        _part.parameters
-          ..clear()
-          ..addAll(details.params);
-        _initParamControllers(details.params);
-        if (details.category.isNotEmpty) _part.category = details.category;
-        if (details.manufacturer.isNotEmpty) _part.manufacturer = details.manufacturer;
+        _part = full;
+        _initControllers();
+        _initParamControllers(full.parameters);
       });
     } catch (e) {
+      if (throwOnError) rethrow;
+      if (!mounted) return;
       _showToast(AppLocalizations.of(context)!.fetchParamsError, isError: true);
     }
   }
 
   Future<void> _saveLot(PartLot lot) async {
     final l10n = AppLocalizations.of(context)!;
+    final controller = _controllers[lot.id];
+    final commentCtrl = _commentControllers[lot.id];
+    final entered = parseAmount(controller?.text ?? '');
+    if (entered == null) {
+      _showToast(l10n.invalidAmount, isError: true);
+      return;
+    }
+
     setState(() => _saving = true);
-
     try {
-      final controller = _controllers[lot.id];
-      final commentCtrl = _commentControllers[lot.id];
-      final enteredValue =
-          int.tryParse(controller?.text.trim() ?? '') ?? lot.amount.toInt();
-      lot.amount = enteredValue.toDouble();
-
-      final comment = commentCtrl?.text.trim();
+      final note = commentCtrl?.text.trim();
       final updated = await widget.apiService.patchPartLot(
         lot.id,
-        lot.amount,
-        comment: (comment != null && comment.isNotEmpty) ? comment : null,
+        entered,
+        note: (note != null && note.isNotEmpty) ? note : null,
+        existingComment: lot.comment,
       );
+      if (!mounted) return;
 
       setState(() {
         lot.amount = updated.amount;
-        controller?.text = lot.amount.toInt().toString();
+        lot.comment = updated.comment;
+        controller?.text = formatAmount(updated.amount);
         commentCtrl?.clear();
       });
 
-      _showToast(l10n.savedLot(lot.locationName, lot.amount.toInt()));
+      _showToast(l10n.savedLot(lot.locationName, formatAmount(updated.amount)));
     } catch (e) {
+      if (!mounted) return;
       _showToast(l10n.errorGeneric(e.toString()), isError: true);
     } finally {
-      setState(() => _saving = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -201,11 +212,9 @@ class _PartDetailPageState extends State<PartDetailPage> {
     final controller = _controllers[lot.id];
     if (controller == null) return;
 
-    final current =
-        int.tryParse(controller.text.trim()) ?? lot.amount.toInt();
-    final newValue = (current + delta).clamp(0, 999999);
-    controller.text = newValue.toString();
-    lot.amount = newValue.toDouble();
+    final current = parseAmount(controller.text) ?? lot.amount;
+    final newValue = (current + delta) < 0 ? 0.0 : current + delta;
+    controller.text = formatAmount(newValue);
   }
 
   List<PartParameter> _sortedParameters(List<PartParameter> params) {
@@ -243,16 +252,6 @@ class _PartDetailPageState extends State<PartDetailPage> {
       return aName.compareTo(bName);
     });
 
-    for (var p in sorted) {
-      if (p.name.toLowerCase().contains('obudowa') ||
-          p.name.toLowerCase().contains('case')) {
-        p.value = p.value.replaceAllMapped(
-          RegExp(r'\b(\d{3})\b'),
-              (m) => m.group(1)!.padLeft(4, '0'),
-        );
-      }
-    }
-
     return sorted;
   }
 
@@ -262,7 +261,7 @@ class _PartDetailPageState extends State<PartDetailPage> {
     final part = _part;
     final sortedParams = _sortedParameters(
         part.parameters
-            .where((p) => p.value.isNotEmpty && p.value != '0')
+            .where((p) => p.value.isNotEmpty || p.editableField != null)
             .toList());
 
     return Scaffold(
@@ -371,7 +370,7 @@ class _PartDetailPageState extends State<PartDetailPage> {
                             child: TextField(
                               controller: controller,
                               textAlign: TextAlign.center,
-                              keyboardType: TextInputType.number,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
                             ),
                           ),
                           IconButton(
@@ -413,12 +412,22 @@ class _PartDetailPageState extends State<PartDetailPage> {
                   title: Text(param.name),
                   subtitle: TextField(
                     controller: ctrl,
+                    readOnly: param.editableField == null,
+                    keyboardType: param.editableField == 'value_typical'
+                        ? const TextInputType.numberWithOptions(decimal: true)
+                        : TextInputType.text,
+                    decoration: InputDecoration(
+                      suffixText: param.editableField == 'value_typical' ? param.unit : null,
+                      helperText: param.editableField == null ? l10n.paramRangeReadOnly : null,
+                    ),
                     onSubmitted: (v) async {
                       try {
-                        await widget.apiService.patchPartParameter(param.id, v);
-                        setState(() => param.value = v);
+                        await widget.apiService.patchPartParameter(param, v);
+                        if (!mounted) return;
                         _showToast(l10n.paramUpdated(param.name));
+                        await _loadFullPart();
                       } catch (e) {
+                        if (!mounted) return;
                         _showToast(l10n.saveError(e.toString()), isError: true);
                       }
                     },

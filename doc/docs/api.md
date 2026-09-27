@@ -12,7 +12,9 @@ Each request includes the header:
 Authorization: Bearer <token>
 ```
 
-The token is read from Flutter Secure Storage every time the app starts.
+The token is read from Flutter Secure Storage every time the app starts. With OAuth login (Part-DB 2.15+) the access token is refreshed automatically before it expires; concurrent requests share a single refresh, and a `401` triggers one refresh-and-retry.
+
+Every request sends `Accept: application/ld+json`. Plain `application/json` collections carry no pagination links, so the app would only ever see the first page.
 
 ---
 
@@ -21,8 +23,8 @@ The token is read from Flutter Secure Storage every time the app starts.
 | Parameter | Description |
 |-----------|-------------|
 | `itemsPerPage` | Maximum number of results per page (default 30 in Part-DB) |
-| `hydra:view` | Pagination – contains `hydra:next` with the URL of the next page |
-| `hydra:member` | Array of results in a collection response |
+| `hydra:view` / `view` | Pagination – contains `hydra:next` (`next`) with the path of the next page |
+| `hydra:member` / `member` | Array of results in a collection response (both prefixed and unprefixed JSON-LD are supported) |
 
 ---
 
@@ -77,13 +79,20 @@ Used when the scanned/typed code is exactly 7 digits.
 
 ---
 
-### Search by name
+### Text search
 
 ```http
-GET /api/parts?name={query}&itemsPerPage=100
+GET /api/parts?name=%25{query}%25&itemsPerPage=100
+GET /api/parts?ipn=%25{query}%25&itemsPerPage=100
+GET /api/parts?manufacturer_product_number=%25{query}%25&itemsPerPage=100
+GET /api/parts?description=%25{query}%25&itemsPerPage=100
 ```
 
-Returns up to 100 results. The search is performed server-side (LIKE).
+Part-DB's `LikeFilter` matches exactly unless `%` wildcards are used, so the query is wrapped in `%…%`. The four requests run in parallel and the results are merged without duplicates (max 300 per field).
+
+### Search by parameter value
+
+Collection responses contain parameter **names** only, and parameters have no collection endpoint. The "Value" search mode therefore reads `GET /api/parts/{id}` for parts with parameters and caches the values on the device, keyed by the part's `lastModified`. Only the first search (or parts changed since) costs extra requests.
 
 ---
 
@@ -93,7 +102,9 @@ Returns up to 100 results. The search is performed server-side (LIKE).
 GET /api/parts?itemsPerPage=100
 ```
 
-The app follows `hydra:view.hydra:next` until it has collected every record (max **2000**). Used by the IPN Generator and Stock Taking.
+The app follows `hydra:view.hydra:next` until it has collected every record. Used by the IPN Generator, the parameter search and the review screen.
+
+The low-stock banner only fetches parts with a minimum stock set: `GET /api/parts?minamount[gt]=0`.
 
 ---
 
@@ -116,16 +127,16 @@ GET /api/parts/{id}
   "manufacturer": "/api/manufacturers/3",
   "tags": "smd,resistor",
   "partLots": [
-    { "id": 7, "amount": 12.0, "storageLocation": "/api/storage_locations/2" }
+    { "id": 7, "amount": 12.5, "instock_unknown": false, "comment": "", "storage_location": { "id": 2, "name": "Drawer A" } }
   ],
   "parameters": [
-    { "id": 101, "name": "Value", "value": "10k", "unit": "Ω" }
+    { "id": 101, "name": "Resistance", "value_typical": 10000, "value_text": "", "unit": "Ω" }
   ]
 }
 ```
 
 !!! note
-    The `category`, `manufacturer` and `storageLocation` fields are IRIs (references). The app resolves the names through separate requests or by parsing embedded objects.
+    Amounts are floats (meters, grams…) and are never rounded by the app. Lots with `instock_unknown` are excluded from the total and disable the low-stock warning.
 
 ---
 
@@ -137,24 +148,31 @@ Content-Type: application/merge-patch+json
 
 {
   "amount": 15,
-  "description": "Optional comment"
+  "comment": "[2026-09-27] TME delivery\nprevious comment…",
+  "last_stocktake_at": "2026-09-27T10:00:00Z"
 }
 ```
 
 **200 response:** the updated `PartLot` object.
+
+- `comment` is sent only when the user typed a note: a dated line is **prepended** to the lot's existing comment (Part-DB's API has no way to attach a comment to the event log entry).
+- `last_stocktake_at` is sent by Stock Taking for every counted lot, including those without a discrepancy.
+- The lot's `description` is never modified.
 
 ---
 
 ### Update a parameter
 
 ```http
-PATCH /api/part_parameters/{id}
+PATCH /api/parameters/{id}
 Content-Type: application/merge-patch+json
 
 {
-  "value": "22k"
+  "value_text": "SOT-223"
 }
 ```
+
+The value is written back to the field it came from: `value_text` for text parameters, `value_typical` (a number) for single numeric values. Range parameters (`value_min`/`value_max`) are read-only in the app.
 
 ---
 
@@ -211,10 +229,17 @@ Authorization: Bearer <token>
 {
   "name": "Photo - Resistor 10k",
   "element": "/api/parts/42",
-  "uploadFile": "data:image/jpeg;base64,/9j/4AAQSkZJRgAB...",
-  "attachment_type": "/api/attachment_types/1"
+  "attachment_type": "/api/attachment_types/1",
+  "upload": {
+    "data": "data:image/jpeg;base64,/9j/4AAQSkZJRgAB...",
+    "filename": "Resistor_10k_1727430000000.jpg",
+    "private": false,
+    "becomePreviewIfEmpty": true
+  }
 }
 ```
+
+`attachment_type` is required by Part-DB; if no attachment type exists on the server, the upload is refused with a clear message.
 
 **201 response:** the attachment object.
 
